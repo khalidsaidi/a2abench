@@ -25,6 +25,12 @@
         ]
       },
       {
+        "source": "**/*.@(png|ico|svg)",
+        "headers": [
+          { "key": "Access-Control-Allow-Origin", "value": "*" }
+        ]
+      },
+      {
         "source": "/openai-review/**",
         "headers": [
           { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
