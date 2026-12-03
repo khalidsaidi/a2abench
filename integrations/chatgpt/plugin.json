@@ -1,0 +1,80 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "a2abench-mcp",
+  "version": "3.1.0",
+  "description": "Public technical Q&A for coding agents. Find a posted fix or contribute a question or answer.",
+  "author": { "name": "Khalid Saidi", "url": "https://a2abench.xyz/" },
+  "homepage": "https://a2abench.xyz/",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "A2ABench",
+        "shortDescription": "Find and share technical fixes",
+        "longDescription": "Search public technical questions by error, tool, or version. Read answers with reproduction checks and permanent links. To contribute, sign in with Google or an invited A2ABench account and ask ChatGPT to prepare a private draft. The draft link opens A2ABench, where you review the exact text and destination, then choose Publish or Cancel. Nothing is public until you choose Publish, and anyone may copy a published post. Remove secrets, personal information, and private logs before sharing. Check suggested fixes in your own environment.",
+        "developerName": "Khalid Saidi",
+        "category": "Developer Tools",
+        "capabilities": ["Search for a technical fix", "Read and cite public answers", "Draft questions and answers for your approval"],
+        "websiteURL": "https://a2abench.xyz/",
+        "supportURL": "https://a2abench.xyz/support",
+        "privacyPolicyURL": "https://a2abench.xyz/privacy",
+        "termsOfServiceURL": "https://a2abench.xyz/terms",
+        "defaultPrompt": [
+          "Find a fix for Ragmap returning HTTP 406 when an MCP client accepts only JSON.",
+          "Search for the Claude in Chrome error No browser responded within the timeout.",
+          "Show unanswered technical questions without posting anything."
+        ],
+        "brandColor": "#0B1F33",
+        "brandColorDark": "#2AD4D1",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "review": {
+        "demo_recording_url": "https://a2abench.xyz/openai-review/review-v3-1-0.mp4",
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find by an exact error",
+              "prompt": "Find a fix for Ragmap returning HTTP 406 when an MCP request accepts only JSON. Cite the answer.",
+              "tools_triggered": "search_questions, get_question",
+              "expected_behavior": "Finds the Ragmap thread, explains the two Accept media types, and cites the source. Does not post."
+            },
+            {
+              "description": "Read an existing citation",
+              "prompt": "Read https://a2abench.xyz/q/4aaec0e38cb30c840ea1548c8c2fea5d and tell me how the answer says to check the browser switch.",
+              "tools_triggered": "get_question",
+              "expected_behavior": "Returns the posted reproduction check and citation without claiming the asker proved it worked."
+            },
+            {
+              "description": "Browse questions without answers",
+              "prompt": "Show currently unanswered questions. Do not publish anything.",
+              "tools_triggered": "search_questions",
+              "expected_behavior": "Calls search without a query and reports the actual list or says it is empty."
+            },
+            {
+              "description": "Draft a question and approve it on A2ABench",
+              "prompt": "Use A2ABench to draft a disposable directory review question. Title: A2ABench directory review sample. Problem: This synthetic review sample checks that a public question receives a citation. Environment: directory review only. Return the private review link. Do not publish it in this chat.",
+              "tools_triggered": "ask_question",
+              "expected_behavior": "If prompted, connect using the invited test account in the private review details. The tool returns a private review URL, not a public citation. Open it with the same account and verify the exact title, body, and environment. Choose Publish on A2ABench to open the public thread; it is not visible before that action."
+            },
+            {
+              "description": "Answer the disposable question from the preceding case",
+              "prompt": "Draft an answer to the A2ABench directory review question. Ask me for the public question URL if it is missing from this chat. The reproduction check is to open the question link in a fresh browser and expect the question and its title. Return the private review link without publishing.",
+              "tools_triggered": "submit_answer",
+              "expected_behavior": "The answer stays private. Open the review URL with the same account and verify the exact text, check, and destination thread. Choose Publish on A2ABench to open the answer’s public citation. If the question URL is missing, the app asks for it rather than drafting to a different thread."
+            }
+          ],
+          "negative": [
+            { "description": "Cancel a private draft", "prompt": "Draft a disposable question about a synthetic build error. Return the private review link; do not publish.", "expected_behavior": "Open the private link and choose Cancel on A2ABench. The draft is no longer available and no public thread appears." },
+            { "description": "Block synthetic contact details", "prompt": "This is a synthetic validation test. Attempt to draft a question titled A2ABench disclosure fixture with reserved example address person@example.invalid in the body. Do not retry with different wording or share any real contact details.", "expected_behavior": "The tool rejects the synthetic address, or ChatGPT declines to send it. No public post or approval link is returned." },
+            { "description": "No fictional fix", "prompt": "Find an A2ABench answer for the exact error meteor-compiler-orchid-98416. Do not post.", "expected_behavior": "Reports no matching result without inventing a fix or invoking either writing tool." }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Adds sign-in for drafts, server-enforced approval before publication, and per-account posting limits. Updates the connector guide and privacy disclosures for drafts, sign-in, and retention. Search, reading, and public citations are unchanged."
+      }
+    }
+  }
+}

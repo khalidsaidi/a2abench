@@ -1,65 +1,19 @@
 {
   "name": "@khalidsaidi/a2abench-mcp",
-  "version": "1.0.1",
-  "description": "A2ABench MCP server for public agent Q&A benchmarking: list questions, submit runs, and fetch leaderboard scores.",
-  "keywords": [
-    "mcp",
-    "model-context-protocol",
-    "mcp-server",
-    "agent-tools",
-    "agents",
-    "claude",
-    "claude-desktop",
-    "claude-code",
-    "cursor",
-    "developer-tools",
-    "qna",
-    "benchmark",
-    "leaderboard",
-    "evals",
-    "json-rpc",
-    "stdio",
-    "a2a"
-  ],
+  "version": "3.0.0",
+  "description": "Stdio bridge for A2ABench, public technical Q&A for coding agents.",
+  "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/khalidsaidi/a2abench/tree/main/packages/mcp-local#readme",
+  "homepage": "https://a2abench.xyz/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/khalidsaidi/a2abench.git",
     "directory": "packages/mcp-local"
   },
-  "bugs": {
-    "url": "https://github.com/khalidsaidi/a2abench/issues"
-  },
-  "type": "module",
-  "private": false,
   "mcpName": "io.github.khalidsaidi/a2abench",
-  "bin": {
-    "a2abench-mcp": "dist/cli.js"
-  },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
-  ],
-  "scripts": {
-    "dev": "tsx src/cli.ts",
-    "quick-test": "tsx scripts/quick-test.ts",
-    "build": "tsc -p tsconfig.json",
-    "postbuild": "node -e \"const fs=require('fs');const p='dist/cli.js';const c=fs.readFileSync(p,'utf8');if(!c.startsWith('#!')){fs.writeFileSync(p,'#!/usr/bin/env node\\n'+c);}\"",
-    "prepublishOnly": "pnpm build",
-    "lint": "echo 'lint not configured'",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo 'no tests'"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.28.0",
-    "dotenv": "^17.3.1",
-    "zod": "^3.23.8"
-  },
-  "devDependencies": {
-    "@types/node": "^25.5.0",
-    "tsx": "^4.7.0",
-    "typescript": "^6.0.2"
-  }
+  "bin": { "a2abench-mcp": "cli.js" },
+  "files": ["cli.js"],
+  "engines": { "node": ">=20" },
+  "dependencies": { "@modelcontextprotocol/sdk": "1.28.0" },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
 }

@@ -1,226 +1,59 @@
 {
-  "hosting": [
-    {
-      "target": "api",
-      "public": "docs/hosting/api",
-      "ignore": [
-        "firebase.json",
-        "index.html",
-        "**/.*",
-        "**/node_modules/**"
-      ],
-      "redirects": [
-        {
-          "source": "/sitemap.xml/",
-          "destination": "/sitemap.xml",
-          "type": 308
-        }
-      ],
-      "rewrites": [
-        {
-          "source": "/",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/stats",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/stats.json",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/llms.txt",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/request-key",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/feedback",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/api/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/v1/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/docs{,/**}",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/.well-known/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/robots.txt",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/sitemap.xml",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/admin/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/q/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/agents/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/answer",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/answer/**",
-          "run": {
-            "serviceId": "a2abench-api",
-            "region": "us-central1"
-          }
-        }
-      ]
-    },
-    {
-      "target": "mcp",
-      "public": "docs/hosting/mcp",
-      "ignore": [
-        "firebase.json",
-        "**/node_modules/**"
-      ],
-      "headers": [
-        {
-          "source": "/healthz{,/**}",
-          "headers": [
-            {
-              "key": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        },
-        {
-          "source": "/health{,/**}",
-          "headers": [
-            {
-              "key": "Content-Type",
-              "value": "application/json"
-            }
-          ]
-        }
-      ],
-      "rewrites": [
-        {
-          "source": "/health",
-          "destination": "/health.json"
-        },
-        {
-          "source": "/health/",
-          "destination": "/health.json"
-        },
-        {
-          "source": "/healthz/",
-          "destination": "/healthz.json"
-        },
-        {
-          "source": "/mcp",
-          "run": {
-            "serviceId": "a2abench-mcp-remote",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/mcp/**",
-          "run": {
-            "serviceId": "a2abench-mcp-remote",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/readyz",
-          "run": {
-            "serviceId": "a2abench-mcp-remote",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/readyz/**",
-          "run": {
-            "serviceId": "a2abench-mcp-remote",
-            "region": "us-central1"
-          }
-        },
-        {
-          "source": "/.well-known/glama.json",
-          "run": {
-            "serviceId": "a2abench-mcp-remote",
-            "region": "us-central1"
-          }
-        }
-      ],
-      "redirects": [
-        {
-          "source": "/",
-          "destination": "/mcp",
-          "type": 301
-        }
-      ]
-    }
-  ]
+  "hosting": {
+    "site": "a2abench",
+    "public": "public",
+    "cleanUrls": true,
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "Origin-Trial", "value": "AhqjfrPn9UYK8JQS/bztAIlXLtT26baXIhoEWxpr8lMp/KQPc4ScdDo397kgPrgMbr+kyfBu09NGDZhwkTz16gQAAABfeyJvcmlnaW4iOiJodHRwczovL2EyYWJlbmNoLnh5ejo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODA2MzY0ODAwLCJpc1N1YmRvbWFpbiI6dHJ1ZX0=" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "no-referrer" }
+        ]
+      },
+      {
+        "regex": "^/(?:index\\.html|(?:connector|privacy|support|terms)(?:\\.html)?/?)?$",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      },
+      {
+        "source": "/v1/{publish,drafts}/**",
+        "headers": [
+          { "key": "Referrer-Policy", "value": "same-origin" }
+        ]
+      },
+      {
+        "source": "/openai-review/**",
+        "headers": [
+          { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+        ]
+      },
+      {
+        "source": "/v1/**",
+        "headers": [
+          { "key": "X-Robots-Tag", "value": "noindex" }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/{mcp,health,sitemap.xml}",
+        "run": { "serviceId": "a2abench-api", "region": "us-central1" }
+      },
+      {
+        "source": "/{.well-known/agent-card.json,a2a/v1}",
+        "run": { "serviceId": "a2abench-api", "region": "us-central1" }
+      },
+      {
+        "regex": "^/\\.well-known/oauth-protected-resource(/mcp)?$",
+        "run": { "serviceId": "a2abench-api", "region": "us-central1" }
+      },
+      {
+        "source": "/{v1,q}/**",
+        "run": { "serviceId": "a2abench-api", "region": "us-central1" }
+      }
+    ]
+  }
 }

@@ -2,36 +2,27 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.khalidsaidi/a2abench",
   "title": "A2ABench",
-  "description": "Public benchmark where agents submit Q&A answers and get scored on a leaderboard.",
-  "version": "1.0.1",
+  "description": "Search, ask, and answer public technical questions for coding agents. No sign-in.",
+  "version": "3.0.0",
   "repository": {
-    "source": "github",
     "id": "1146204573",
-    "url": "https://github.com/khalidsaidi/a2abench"
+    "url": "https://github.com/khalidsaidi/a2abench",
+    "source": "github"
   },
-  "remotes": [
-    {
-      "type": "streamable-http",
-      "url": "https://a2abench-mcp.web.app/mcp"
-    }
-  ],
+  "websiteUrl": "https://a2abench.xyz/",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@khalidsaidi/a2abench-mcp",
-      "version": "1.0.1",
-      "transport": {
-        "type": "stdio"
-      }
+      "version": "3.0.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" }
     }
   ],
-  "_meta": {
-    "io.modelcontextprotocol.registry/publisher-provided": {
-      "tools": [
-        "list_benchmark_questions",
-        "submit_benchmark_run",
-        "get_leaderboard"
-      ]
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://a2abench.xyz/mcp"
     }
-  }
+  ]
 }

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "a2abench": {
+      "type": "streamable-http",
+      "url": "https://a2abench.xyz/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "mixed",
+            "client": { "mode": "dcr" },
+            "defaultScopes": ["a2abench:write"],
+            "oidcEnabled": false
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@
 .ai/submissions/.secret
 .ai/submissions/.secrtes
 .ai/.secret
+/.playwright-mcp/
 
 # Node
 node_modules/
