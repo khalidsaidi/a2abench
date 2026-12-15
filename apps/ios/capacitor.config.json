@@ -1,0 +1,29 @@
+{
+  "appId": "com.a2abench.app",
+  "appName": "A2ABench",
+  "webDir": "www",
+  "ios": {
+    "path": "xcode",
+    "backgroundColor": "#F1F8FF",
+    "contentInset": "never",
+    "preferredContentMode": "mobile",
+    "allowsLinkPreview": false,
+    "appendUserAgent": "A2ABenchiOS/1.0.0 AppShell"
+  },
+  "server": {
+    "url": "https://a2abench.xyz/?source=ios",
+    "errorPath": "index.html",
+    "allowNavigation": [
+      "a2abench.xyz"
+    ]
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  }
+}
