@@ -16,11 +16,12 @@ function readThread(snapshot: DocumentSnapshot): Thread | null {
 const siteLimits = { question: 120, answer: 240 };
 const accountLimits: Record<SubmissionKind, number> = { question: 5, answer: 10, draft: 30 };
 
-export function createFirestoreQaStore(db: Firestore, namespace: string): QaStore {
+export function createFirestoreQaStore(db: Firestore, namespace: string, pushEnabled: boolean): QaStore {
   const threads = db.collection(`${namespace}_threads`);
   const budgets = db.collection(`${namespace}_budgets`);
   const drafts = db.collection(`${namespace}_drafts`);
   const accounts = db.collection(`${namespace}_accounts`);
+  const events = db.collection(`${namespace}_push_events`);
 
   return {
     async get(id) { return readThread(await threads.doc(id).get()); },
@@ -52,29 +53,35 @@ export function createFirestoreQaStore(db: Firestore, namespace: string): QaStor
         async get(id) { return readThread(await transaction.get(threads.doc(id))); },
         async getDraft(id) { return (await transaction.get(drafts.doc(id))).data() as Draft | undefined ?? null; },
         async reserve(kind, date, ownerId) {
-          if (ownerId && (await transaction.get(accounts.doc(ownerId))).get('blocked') === true) {
-            throw new QaError(403, 'This account cannot post.');
+          if (ownerId) {
+            const account = await transaction.get(accounts.doc(ownerId));
+            if (!account.exists || account.get('blocked') === true || account.get('deleting') === true) {
+              throw new QaError(403, 'This account cannot post.');
+            }
           }
           const day = date.toISOString().slice(0, 10);
           const checks = [
-            ...(kind === 'draft' ? [] : [{ id: `${kind}-${day}`, limit: siteLimits[kind], message: 'The site daily posting limit has been reached.' }]),
-            ...(ownerId ? [{ id: `${kind}-${day}-${ownerId}`, limit: accountLimits[kind], message: 'Your daily limit for this action has been reached.' }] : [])
+            ...(kind === 'draft' ? [] : [{ id: `${kind}-${day}`, limit: siteLimits[kind], message: 'The site daily posting limit has been reached.', ownerId: undefined }]),
+            ...(ownerId ? [{ id: `${kind}-${day}-${ownerId}`, limit: accountLimits[kind], message: 'Your daily limit for this action has been reached.', ownerId }] : [])
           ];
           const counts = await Promise.all(checks.map(async check => {
             const ref = budgets.doc(check.id);
             const previous = Number((await transaction.get(ref)).get('count') ?? 0);
             if (previous >= check.limit) throw new QaError(429, check.message);
-            return { ref, count: previous + 1 };
+            return { ref, count: previous + 1, ownerId: check.ownerId };
           }));
           const expiresAt = new Date(date.getTime() + 2 * 24 * 60 * 60 * 1_000);
-          for (const { ref, count } of counts) transaction.set(ref, { count, expiresAt });
+          for (const { ref, count, ownerId: budgetOwner } of counts) transaction.set(ref, { count, expiresAt, ...(budgetOwner ? { ownerId: budgetOwner } : {}) });
         },
         save(thread) {
           transaction.set(threads.doc(thread.id), thread.answers.length ? thread : { ...thread, unansweredSince: thread.publishedAt });
         },
         remove(id) { transaction.delete(threads.doc(id)); },
         saveDraft(draft) { transaction.set(drafts.doc(draft.id), { ...draft, expiresAt: new Date(draft.expiresAtMs) }); },
-        removeDraft(id) { transaction.delete(drafts.doc(id)); }
+        removeDraft(id) { transaction.delete(drafts.doc(id)); },
+        announce(id, event) {
+          if (pushEnabled) transaction.create(events.doc(id), { ...event, expiresAt: new Date(Date.now() + 3_600_000) });
+        }
       }));
     }
   };

@@ -1,0 +1,9 @@
+*.aab
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.p12
+.gradle/
+build/
+local.properties

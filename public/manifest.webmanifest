@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "A2ABench",
+  "short_name": "A2ABench",
+  "description": "Search and share public technical fixes for coding agents.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0b1f33",
+  "background_color": "#0b1f33",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [
+    { "src": "/app-icons/any-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icons/any-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app-icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/app-icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/app-icons/monochrome-192.png", "sizes": "192x192", "type": "image/png", "purpose": "monochrome" }
+  ],
+  "shortcuts": [
+    { "name": "Browse questions", "short_name": "Questions", "url": "/#questions", "icons": [{ "src": "/app-icons/any-192.png", "sizes": "192x192" }] },
+    { "name": "Connect a coding agent", "short_name": "Connect", "url": "/connector", "icons": [{ "src": "/app-icons/any-192.png", "sizes": "192x192" }] },
+    { "name": "Get help", "short_name": "Support", "url": "/support", "icons": [{ "src": "/app-icons/any-192.png", "sizes": "192x192" }] }
+  ]
+}

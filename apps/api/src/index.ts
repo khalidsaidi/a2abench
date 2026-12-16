@@ -15,15 +15,18 @@ const preview = process.env.QA_PREVIEW_NAMESPACE;
 if (preview && !/^[a-z0-9]{1,24}$/.test(preview)) throw new Error('Invalid QA_PREVIEW_NAMESPACE.');
 const namespace = preview ? `qa_preview_${preview}` : 'qa';
 const db = getFirestore(initializeApp());
-const qa = createQaService(createFirestoreQaStore(db, namespace), baseUrl, process.env.QA_MODERATOR_TOKEN);
+const pushKey = process.env.QA_PUSH_PUBLIC_KEY;
+const qa = createQaService(createFirestoreQaStore(db, namespace, !!pushKey), baseUrl, process.env.QA_MODERATOR_TOKEN);
 const trackUsage = createUsageTracking(preview ? undefined : process.env.GA_MEASUREMENT_ID, process.env.GA_API_SECRET);
 const approval = process.env.QA_REQUIRE_APPROVAL === 'true' ? await (async () => {
   const { createInvitedSignIn, createQaIdentity, createSignIn } = await import('./qa-identity.js');
   const { createConnectorOAuth } = await import('./qa-oauth.js');
+  const { createQaAccounts } = await import('./qa-accounts.js');
   const signIn = await createSignIn();
   const invitedSignIn = createInvitedSignIn(process.env.QA_FIREBASE_PASSWORD_API_KEY);
-  const oauth = createConnectorOAuth(db, baseUrl, signIn, namespace, invitedSignIn);
-  return { oauth, identity: createQaIdentity(baseUrl, signIn, oauth), invitedSignIn };
+  const accounts = createQaAccounts(db, namespace);
+  const oauth = createConnectorOAuth(db, baseUrl, signIn, namespace, invitedSignIn, accounts);
+  return { oauth, identity: createQaIdentity(baseUrl, signIn, accounts, oauth), invitedSignIn, accounts };
 })() : undefined;
 const app = Fastify({
   logger: true, bodyLimit: 16_384, disableRequestLogging: true,
@@ -45,10 +48,18 @@ app.setErrorHandler((error, request, reply) => {
 app.get('/health', async () => ({ ok: true }));
 if (approval) {
   const { registerQaApprovalHttp } = await import('./qa-approval-http.js');
+  const { registerQaAccounts } = await import('./qa-accounts.js');
+  const { registerQaCommunity } = await import('./qa-community.js');
   approval.oauth.registerBrowser(app);
   registerQaApprovalHttp(app, qa, approval.identity, baseUrl, trackUsage, approval.invitedSignIn);
+  registerQaAccounts(app, approval.accounts, approval.identity, baseUrl);
+  registerQaCommunity(app, db, namespace, approval.identity, qa, baseUrl);
+  if (pushKey) {
+    const { registerQaPush } = await import('./qa-push.js');
+    registerQaPush(app, db, namespace, approval.identity, baseUrl, pushKey, !!(process.env.APNS_TEAM_ID && process.env.APNS_KEY_ID));
+  }
 }
-registerQaHttp(app, qa, trackUsage, !approval, baseUrl);
+registerQaHttp(app, qa, trackUsage, !approval, baseUrl, !!approval);
 registerQaMcp(app, qa, trackUsage, approval?.identity);
 if (process.env.A2A_ENABLED === 'true') {
   const { registerQaA2a } = await import('./qa-a2a.js');

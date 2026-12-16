@@ -6,6 +6,7 @@ const older = document.querySelector('#older-questions');
 const latest = document.querySelector('#latest-questions');
 let activeRequest;
 let nextCursor;
+const recentStorage = 'a2abench-recent-questions-v1';
 
 function renderQuestion(question) {
   const item = document.createElement('li');
@@ -51,7 +52,11 @@ async function loadQuestions({ query, after } = {}) {
     if (!response.ok) throw new Error('Search failed');
     const { results, nextCursor: cursor } = await response.json();
     if (request.signal.aborted) return;
+    if (!searching && !after) {
+      try { localStorage.setItem(recentStorage, JSON.stringify(results)); } catch {}
+    }
     resultsList.append(...results.map(renderQuestion));
+    document.dispatchEvent(new Event('a2abench-list-rendered'));
     nextCursor = cursor;
     older.hidden = !nextCursor;
     if (searching) {
@@ -64,6 +69,16 @@ async function loadQuestions({ query, after } = {}) {
   } catch {
     if (request.signal.aborted) return;
     statusLine.textContent = searching ? 'Search is unavailable right now. Try again.' : 'Could not load questions. Try again.';
+    if (!searching && !after) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(recentStorage) ?? '[]');
+        if (Array.isArray(saved) && saved.length) {
+          resultsList.replaceChildren(...saved.map(renderQuestion));
+          document.dispatchEvent(new Event('a2abench-list-rendered'));
+          statusLine.textContent = 'Showing the last saved list. Some threads may require a connection.';
+        }
+      } catch {}
+    }
     if (searching) document.dispatchEvent(new CustomEvent('a2abench-search', { detail: 'error' }));
   } finally {
     if (!request.signal.aborted) older.disabled = false;

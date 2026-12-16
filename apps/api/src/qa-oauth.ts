@@ -4,6 +4,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import Provider, { errors } from 'oidc-provider';
 import { renderSignIn, setting, type InvitedSignIn, type SignIn, writeScope } from './qa-identity.js';
 import { createOAuthStorage } from './qa-oauth-store.js';
+import type { QaAccounts } from './qa-accounts.js';
 import { QaError } from './qa.js';
 
 const connectPath = '/oauth/connect';
@@ -12,7 +13,7 @@ const publicCallbackPath = '/v1/connect/callback';
 const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol] ?? symbol);
 
-export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: SignIn, namespace: string, invitedSignIn: InvitedSignIn) {
+export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: SignIn, namespace: string, invitedSignIn: InvitedSignIn, accounts: QaAccounts) {
   const origin = new URL(setting('QA_CONNECTOR_ISSUER'));
   const issuer = origin.origin;
   const secure = origin.protocol === 'https:';
@@ -174,6 +175,7 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
           const interaction = await details(request.raw, reply.raw);
           const login = await browser.finish(request.headers.cookie, new URL(request.url, issuer).search);
           if (interaction.prompt.name !== 'login' || interaction.uid !== login.key) throw new QaError(400, 'Connection changed. Try again.');
+          await accounts.signIn({ ownerId: login.ownerId, ...(login.email ? { email: login.email } : {}) });
           const resume = await provider.interactionResult(request.raw, reply.raw, {
             login: { accountId: login.ownerId }
           }, { mergeWithLastSubmission: false });
@@ -187,11 +189,12 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
           const { prompt, session, params } = interaction;
           const decision = request.body.get('decision');
           if (invitedSignIn && prompt.name === 'login' && decision === 'sign-in' && request.body.get('challenge') === interaction.uid) {
-            const accountId = await invitedSignIn(request.body);
-            if (!accountId) return reply.code(401).type('text/html; charset=utf-8')
+            const login = await invitedSignIn(request.body);
+            if (!login) return reply.code(401).type('text/html; charset=utf-8')
               .send(renderSignIn(connectPath, interaction.uid, 'Email or password is incorrect.'));
+            await accounts.signIn(login);
             return reply.redirect(await provider.interactionResult(request.raw, reply.raw, {
-              login: { accountId }
+              login: { accountId: login.ownerId }
             }, { mergeWithLastSubmission: false }), 303);
           }
           if (request.body.get('interaction') !== interaction.uid || prompt.name !== 'consent' ||

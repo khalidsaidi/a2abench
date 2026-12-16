@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { TrackUsage } from './analytics.js';
-import { renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
+import { isAppShell, renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
 import { webMcpPolicy, webMcpScript } from './qa-webmcp.js';
 import { QaError, type Draft, type QaService } from './qa.js';
 
@@ -26,22 +26,24 @@ ${webMcpScript}
 ${destination}<dl>${fields.map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join('')}</dl>
 <form method="post" action="/v1/publish/${escape(draft.id)}">
 <input type="hidden" name="csrf" value="${escape(csrf)}">
+<p><label><input type="checkbox" name="acceptTerms" value="yes" required> I accept the <a href="/terms" target="_blank" rel="noopener">A2ABench Terms</a> and posting rules.</label></p>
 <button type="submit" name="decision" value="publish">Publish</button>
-<button type="submit" name="decision" value="cancel">Cancel</button></form>
+<button type="submit" name="decision" value="cancel" formnovalidate>Cancel</button></form>
 </main></body></html>`;
 }
 
 export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, identity: QaIdentity, baseUrl: string, track: TrackUsage, invitedSignIn: InvitedSignIn) {
   const signInPath = '/v1/drafts/sign-in';
-  const signedInPath = '/connector#webmcp';
+  const nextPage = (request: FastifyRequest) => new URL(request.url, baseUrl).searchParams.get('next');
+  const signInForm = (next: string | null) => next ? `${signInPath}?next=${encodeURIComponent(next)}` : signInPath;
   const showSignIn = (reply: FastifyReply, path: string, challenge: string, message?: string) =>
-    reply.type('text/html; charset=utf-8').send(renderSignIn(path, challenge, message, webMcpScript));
-  const startSignIn = async (request: FastifyRequest, reply: FastifyReply, path: string, id?: string) => {
-    if (invitedSignIn && new URL(request.url, baseUrl).searchParams.get('method') !== 'google') {
-      const login = await identity.beginInvitedLogin(id);
+    reply.type('text/html; charset=utf-8').send(renderSignIn(path, challenge, message, webMcpScript, isAppShell(reply.request.headers['user-agent'])));
+  const startSignIn = async (request: FastifyRequest, reply: FastifyReply, path: string, id?: string, next?: string | null) => {
+    if (invitedSignIn && (new URL(request.url, baseUrl).searchParams.get('method') !== 'google' || isAppShell(request.headers['user-agent']))) {
+      const login = await identity.beginInvitedLogin(id, next);
       return showSignIn(reply.header('Set-Cookie', login.cookie), path, login.challenge);
     }
-    const login = await identity.beginLogin(id);
+    const login = await identity.beginLogin(id, next);
     return reply.header('Set-Cookie', login.cookie).redirect(login.url);
   };
   app.get(identity.resourceMetadataPath, async () => identity.resourceMetadata);
@@ -56,21 +58,23 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
     });
     routes.get(identity.callbackPath, async (request, reply) => {
       const result = await identity.finishLogin(request.headers.cookie, new URL(request.url, baseUrl).search);
-      return reply.header('Set-Cookie', result.cookie).redirect(result.draft ? `/v1/publish/${result.draft}` : signedInPath);
+      return reply.header('Set-Cookie', result.cookie).redirect(result.destination);
     });
     routes.get(signInPath, async (request, reply) => {
-      if (await identity.session(request.headers.cookie)) return reply.redirect(signedInPath);
-      return startSignIn(request, reply, signInPath);
+      const next = nextPage(request);
+      if (await identity.session(request.headers.cookie)) return reply.redirect(identity.postSignIn(next));
+      return startSignIn(request, reply, signInForm(next), undefined, next);
     });
     if (invitedSignIn) {
       routes.post<{ Body: URLSearchParams }>(signInPath, async (request, reply) => {
         if (request.headers.origin !== baseUrl || !(request.body instanceof URLSearchParams) || request.body.get('decision') !== 'sign-in') {
           throw new QaError(403, 'Open the A2ABench sign-in page before continuing.');
         }
-        const challenge = await identity.checkInvitedLogin(request.headers.cookie, undefined, request.body.get('challenge'));
-        const ownerId = await invitedSignIn(request.body);
-        if (!ownerId) return showSignIn(reply.code(401), signInPath, challenge, 'Email or password is incorrect.');
-        return reply.header('Set-Cookie', await identity.reviewCookie(ownerId)).redirect(signedInPath, 303);
+        const next = nextPage(request);
+        const challenge = await identity.checkInvitedLogin(request.headers.cookie, undefined, request.body.get('challenge'), next);
+        const login = await invitedSignIn(request.body);
+        if (!login) return showSignIn(reply.code(401), signInForm(next), challenge, 'Email or password is incorrect.');
+        return reply.header('Set-Cookie', await identity.reviewCookie(login)).redirect(identity.postSignIn(next), 303);
       });
     }
     for (const [path, kind] of [['questions', 'question'], ['answers', 'answer']] as const) {
@@ -99,11 +103,11 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
       const decision = request.body.get('decision');
       if (invitedSignIn && decision === 'sign-in') {
         const challenge = await identity.checkInvitedLogin(request.headers.cookie, request.params.id, request.body.get('challenge'));
-        const ownerId = await invitedSignIn(request.body);
+        const login = await invitedSignIn(request.body);
         const path = `/v1/publish/${request.params.id}`;
-        if (!ownerId) return showSignIn(reply.code(401), path, challenge, 'Email or password is incorrect.');
-        await qa.preview(ownerId, request.params.id);
-        return reply.header('Set-Cookie', await identity.reviewCookie(ownerId)).redirect(path, 303);
+        if (!login) return showSignIn(reply.code(401), path, challenge, 'Email or password is incorrect.');
+        await qa.preview(login.ownerId, request.params.id);
+        return reply.header('Set-Cookie', await identity.reviewCookie(login)).redirect(path, 303);
       }
       const session = await identity.session(request.headers.cookie);
       if (!session) throw new QaError(401, 'Open the draft link and sign in before publishing.');
@@ -115,6 +119,7 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
         return reply.redirect(existing?.url ?? '/', 303);
       }
       if (decision !== 'publish') throw new QaError(400, 'Choose Publish or Cancel.');
+      if (request.body.get('acceptTerms') !== 'yes') throw new QaError(400, 'Accept the A2ABench Terms before publishing.');
       const result = await qa.confirm(session.ownerId, request.params.id);
       if (result.created) {
         await track([{ name: result.publication.status === 'published' ? 'answer_published' : 'question_published',

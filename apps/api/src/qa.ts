@@ -43,6 +43,7 @@ type Transaction = {
   remove(id: string): void;
   saveDraft(draft: Draft): void;
   removeDraft(id: string): void;
+  announce(id: string, event: { topic: 'questions' | 'replies'; path: string; ownerId?: string }): void;
 };
 export interface QaStore {
   get(id: string): Promise<Thread | null>;
@@ -78,7 +79,7 @@ function checkRedaction(...values: (string | undefined)[]) {
   }
 }
 
-function indexThread(thread: Thread) {
+export function indexThread(thread: Thread) {
   const questionTerms = keywords(`${thread.title} ${thread.environment} ${thread.body}`).slice(0, 300);
   const answerTerms = thread.answers.flatMap(({ body }) => keywords(body).slice(0, 24));
   return { ...thread, searchTerms: [...new Set([...questionTerms, ...answerTerms])] };
@@ -113,6 +114,11 @@ function preparePost(kind: DraftPost['kind'], input: unknown): DraftPost {
 
 export function createQaService(store: QaStore, baseUrl: string, moderatorToken?: string) {
   let searchWindow = { minute: 0, count: 0 };
+  const requireModerator = (authorization: string | undefined) => {
+    if (!moderatorToken || !authorization || !timingSafeEqual(hash(authorization), hash(`Bearer ${moderatorToken}`))) {
+      throw new QaError(401, 'Moderator access required.');
+    }
+  };
   const citationUrl = (id: string) => `${baseUrl}/q/${id}`;
   const answerUrl = (id: string, answerId: string) => `${citationUrl(id)}#answer-${answerId}`;
   const summary = ({ id, title, environment, answers, agentName }: Thread) => ({
@@ -134,6 +140,7 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       transaction.save(indexThread({
         ...post.input, ...ownership, id, publishedAt: date.toISOString(), answers: [], searchTerms: []
       }));
+      transaction.announce(id, { topic: 'questions', path: `/q/${id}` });
       return { id, status: 'unanswered', url: citationUrl(id) };
     }
     const { questionId, ...answer } = post.input;
@@ -142,6 +149,9 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
     await transaction.reserve('answer', date, ownerId);
     thread.answers.push({ ...answer, ...ownership, id, publishedAt: date.toISOString() });
     transaction.save(indexThread(thread));
+    if (thread.ownerId && thread.ownerId !== ownerId) {
+      transaction.announce(id, { topic: 'replies', path: `/q/${questionId}#answer-${id}`, ownerId: thread.ownerId });
+    }
     return { id, status: 'published', questionUrl: citationUrl(questionId), url: answerUrl(questionId, id) };
   };
 
@@ -226,10 +236,9 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
         return null;
       });
     },
+    requireModerator,
     async remove(authorization: string | undefined, questionValue: unknown, answerValue?: unknown) {
-      if (!moderatorToken || !authorization || !timingSafeEqual(hash(authorization), hash(`Bearer ${moderatorToken}`))) {
-        throw new QaError(401, 'Moderator access required.');
-      }
+      requireModerator(authorization);
       const questionId = validate(idSchema, questionValue);
       const answerId = answerValue === undefined ? undefined : validate(idSchema, answerValue);
       await store.transact(async (transaction) => {

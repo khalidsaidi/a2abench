@@ -1,4 +1,5 @@
 {
+  "functions": { "source": "apps/notifications", "codebase": "a2abench-notifications" },
   "hosting": {
     "site": "a2abench",
     "public": "public",
@@ -22,6 +23,33 @@
         "source": "/v1/{publish,drafts}/**",
         "headers": [
           { "key": "Referrer-Policy", "value": "same-origin" }
+        ]
+      },
+      {
+        "source": "/sw.js",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      },
+      {
+        "source": "/manifest.webmanifest",
+        "headers": [
+          { "key": "Content-Type", "value": "application/manifest+json" },
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      },
+      {
+        "source": "/.well-known/assetlinks.json",
+        "headers": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Cache-Control", "value": "public, max-age=300" }
+        ]
+      },
+      {
+        "source": "/.well-known/apple-app-site-association",
+        "headers": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Cache-Control", "value": "public, max-age=300" }
         ]
       },
       {
@@ -57,7 +85,7 @@
         "run": { "serviceId": "a2abench-api", "region": "us-central1" }
       },
       {
-        "source": "/{v1,q}/**",
+        "source": "/{v1,q,api}/**",
         "run": { "serviceId": "a2abench-api", "region": "us-central1" }
       }
     ]

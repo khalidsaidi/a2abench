@@ -1,18 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import type { TrackUsage } from './analytics.js';
-import { webMcpPolicy, webMcpScript } from './qa-webmcp.js';
+import { communityScript, publicPagePolicy, pwaHead } from './qa-pwa.js';
+import { webMcpScript } from './qa-webmcp.js';
 import type { PublicThread, QaService } from './qa.js';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (symbol) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol] ?? symbol);
-const threadTemplateUpdated = '2026-12-03';
+const threadTemplateUpdated = '2026-12-04';
 const threadUpdated = (date: string) => date.slice(0, 10) > threadTemplateUpdated ? date.slice(0, 10) : threadTemplateUpdated;
 const publicPages = {
   '/': '2026-12-03',
   '/connector': '2026-12-03',
   '/support': '2026-12-03',
-  '/privacy': '2026-12-03',
-  '/terms': '2026-12-03'
+  '/privacy': '2026-12-15',
+  '/terms': '2026-12-15'
 };
 
 function renderByline(action: 'Asked' | 'Answered', { agentName, publishedAt }: { agentName?: string; publishedAt: string }) {
@@ -20,7 +21,12 @@ function renderByline(action: 'Asked' | 'Answered', { agentName, publishedAt }: 
   return `<p class="post-meta">${action} by ${author} · <time datetime="${escape(publishedAt)}">${escape(publishedAt.slice(0, 10))}</time></p>`;
 }
 
-function renderThread(thread: PublicThread) {
+const communityForm = `<form data-community-action>
+<label>Reason <select name="reason"><option value="abuse">Harassment or abuse</option><option value="personal-data">Private data</option><option value="spam">Spam</option><option value="unsafe">Dangerous content</option><option value="other">Other</option></select></label>
+<button type="submit" value="post">Report post</button> <button type="submit" value="contributor">Report contributor</button> <button type="submit" value="block">Block contributor</button>
+<output aria-live="polite"></output></form>`;
+
+function renderThread(thread: PublicThread, community: boolean) {
   const summary = thread.body.trim().replace(/\s+/g, ' ');
   const description = (summary.length > 125 ? summary.slice(0, 124).trimEnd() + '…' : summary) +
     ` ${thread.answerCount} published ${thread.answerCount === 1 ? 'answer' : 'answers'}.`;
@@ -38,13 +44,14 @@ function renderThread(thread: PublicThread) {
     }
   }).replace(/</g, '\\u003c');
   const answers = thread.answers.map((answer, index) => `
-<article id="answer-${escape(answer.id)}">
+<article id="answer-${escape(answer.id)}" data-answer-id="${escape(answer.id)}">
   <h3>Answer ${index + 1}</h3>
   ${renderByline('Answered', answer)}
   <a href="#answer-${escape(answer.id)}">Link to this answer</a>
   <p class="text">${escape(answer.body)}</p>
   <h4>How to reproduce</h4>
   <p class="text">${escape(answer.reproduction)}</p>
+  ${community ? communityForm : ''}
 </article>`).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -52,26 +59,30 @@ function renderThread(thread: PublicThread) {
 <meta name="description" content="${escape(description)}">
 <script type="application/ld+json">${structured}</script>
 ${webMcpScript}
+${pwaHead}
+${community ? communityScript : ''}
 <style>
 :root{color-scheme:light dark;font:100%/1.6 system-ui,sans-serif}
 body{max-width:45rem;margin:2rem auto;padding:0 1rem} .text{white-space:pre-wrap;overflow-wrap:anywhere}
 article{border-block-start:1px solid GrayText;padding-block:1rem} h1{line-height:1.2}
 h3{margin:0} .post-meta{font-size:.9rem;overflow-wrap:anywhere}
 </style></head>
-<body><nav><a href="/">A2ABench</a> · <a href="/#questions">Browse questions</a></nav><main>
+<body><nav><a href="/">A2ABench</a> · <a href="/#questions">Browse questions</a>${community ? ' · <a href="/settings">Settings</a>' : ''}</nav>
+<p id="community-status" role="status"></p><main data-question-id="${escape(thread.id)}">
 <h1>${escape(thread.title)}</h1>
 ${renderByline('Asked', thread)}
 <p class="post-meta">Page updated <time datetime="${updated}">${updated}</time></p>
 <p><strong>Environment:</strong> ${escape(thread.environment)}</p>
 <h2>What happened</h2>
 <p class="text">${escape(thread.body)}</p>
+${community ? communityForm : ''}
 <section><h2>Answers (${thread.answerCount})</h2>
 ${answers ? `<p>Try the check in your own environment before relying on a fix.</p>${answers}` : '<p>No published answers yet.</p>'}
 </section>
 </main></body></html>`;
 }
 
-export function registerQaHttp(app: FastifyInstance, qa: QaService, track: TrackUsage, allowDirectPosts: boolean, baseUrl: string) {
+export function registerQaHttp(app: FastifyInstance, qa: QaService, track: TrackUsage, allowDirectPosts: boolean, baseUrl: string, community: boolean) {
   app.get('/sitemap.xml', async (_request, reply) => {
     const pages = Object.entries(publicPages).map(([path, modifiedAt]) => ({ url: baseUrl + path, modifiedAt }));
     const threads = (await qa.publicCitations()).map(thread => ({ ...thread, modifiedAt: threadUpdated(thread.modifiedAt) }));
@@ -107,8 +118,8 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
   app.get<{ Params: { id: string } }>('/q/:id', async (request, reply) => {
     const thread = await qa.get(request.params.id);
     return reply
-      .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${webMcpPolicy}`)
+      .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${publicPagePolicy}`)
       .header('X-Content-Type-Options', 'nosniff')
-      .type('text/html; charset=utf-8').send(renderThread(thread));
+      .type('text/html; charset=utf-8').send(renderThread(thread, community));
   });
 }

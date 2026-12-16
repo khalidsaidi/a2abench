@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import * as oidc from 'openid-client';
+import type { QaAccounts } from './qa-accounts.js';
 import { QaError } from './qa.js';
 
 export const writeScope = 'a2abench:write';
@@ -10,10 +11,14 @@ const draftId = /^[a-f0-9]{32}$/;
 const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol] ?? symbol);
 
-export function renderSignIn(path: string, challenge: string, message?: string, pageScript = '') {
+// The iOS app shell adds this token to its User-Agent. Google sign-in cannot complete in its web view.
+export const isAppShell = (userAgent: string | undefined) => /\bAppShell\b/.test(userAgent ?? '');
+
+export function renderSignIn(path: string, challenge: string, message?: string, pageScript = '', appShell = false) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in to A2ABench</title>${pageScript}</head><body><main><h1>Sign in to A2ABench</h1>
-<p><a href="${escape(path)}?method=google">Continue with Google</a></p>
+${appShell ? '<p>New accounts are created on the A2ABench website. Open a2abench.xyz in a browser to create one.</p>'
+    : `<p><a href="${escape(path + (path.includes('?') ? '&' : '?') + 'method=google')}">Continue with Google</a></p>`}
 <h2>Use an invited account</h2>
 ${message ? `<p role="alert">${escape(message)}</p>` : ''}
 <form method="post" action="${escape(path)}">
@@ -46,7 +51,11 @@ export function createInvitedSignIn(apiKey: string | undefined) {
     if (typeof idToken !== 'string') return null;
     const claims = await getAuth().verifyIdToken(idToken);
     if (claims.firebase.sign_in_provider !== 'password') return null;
-    return createHash('sha256').update(`${claims.iss}\0${claims.sub}`).digest('hex');
+    return {
+      ownerId: createHash('sha256').update(`${claims.iss}\0${claims.sub}`).digest('hex'),
+      firebaseUid: claims.uid,
+      ...(claims.email_verified && claims.email ? { email: claims.email } : {})
+    };
   };
 }
 
@@ -99,7 +108,7 @@ export async function createSignIn() {
         const nonce = oidc.randomNonce();
         const verifier = oidc.randomPKCECodeVerifier();
         const url = oidc.buildAuthorizationUrl(configuration, {
-          redirect_uri: redirectUri, scope: 'openid', state, nonce,
+          redirect_uri: redirectUri, scope: 'openid email', state, nonce,
           code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: 'S256'
         });
         return { url: url.href, cookie: cookie(await issue(purpose, { state, nonce, verifier, key }, 600), 600) };
@@ -112,18 +121,19 @@ export async function createSignIn() {
         }
         const callback = new URL(redirectUri);
         callback.search = search;
-        let subject: string | undefined;
+        let claims: oidc.IDToken | undefined;
         try {
           const tokens = await oidc.authorizationCodeGrant(configuration, callback, {
             pkceCodeVerifier: login.verifier, expectedState: login.state, expectedNonce: login.nonce, idTokenExpected: true
           });
-          subject = tokens.claims()?.sub;
+          claims = tokens.claims();
         } catch {
           throw new QaError(400, 'Sign-in did not complete. Open the original link to try again.');
         }
-        if (!subject) throw new QaError(400, 'Sign-in did not identify an account.');
-        const ownerId = createHash('sha256').update(`${configuration.serverMetadata().issuer}\0${subject}`).digest('hex');
-        return { key: login.key, ownerId };
+        if (!claims?.sub) throw new QaError(400, 'Sign-in did not identify an account.');
+        const ownerId = createHash('sha256').update(`${configuration.serverMetadata().issuer}\0${claims.sub}`).digest('hex');
+        const email = claims.email_verified === true && typeof claims.email === 'string' ? claims.email : undefined;
+        return { key: login.key, ownerId, ...(email ? { email } : {}) };
       },
       clearCookie: () => cookie('', 0)
     };
@@ -132,7 +142,7 @@ export async function createSignIn() {
 
 export type SignIn = Awaited<ReturnType<typeof createSignIn>>;
 
-export function createQaIdentity(baseUrl: string, signIn: SignIn, writerTokens: {
+export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAccounts, writerTokens: {
   issuer: string;
   verify(token: string): Promise<{ ownerId: string; scope: string } | null>;
 }) {
@@ -142,13 +152,13 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, writerTokens: 
   const { cookie, issue, verify } = signedCookies(baseUrl, '__session');
   const browser = signIn(baseUrl, callbackPath, '__session');
   const siteSignIn = 'site-drafts';
-  const loginKey = (id?: string) => {
-    if (id === undefined) return siteSignIn;
+  const loginKey = (id?: string, next?: string | null) => {
+    if (id === undefined) return next && /^(?:\/(?:settings|delete-account)|\/q\/[a-f0-9]{32})$/.test(next) ? next : siteSignIn;
     if (!draftId.test(id)) throw new QaError(404, 'Draft not found.');
     return id;
   };
-  const reviewCookie = async (ownerId: string) =>
-    cookie(await issue('qa-review', { sub: ownerId, csrf: randomToken() }, 8 * 60 * 60), 8 * 60 * 60);
+  const reviewCookie = async (login: Parameters<typeof accounts.signIn>[0]) =>
+    cookie(await issue('qa-review', { sub: login.ownerId, sessionKey: await accounts.signIn(login), csrf: randomToken() }, 8 * 60 * 60), 8 * 60 * 60);
 
   return {
     callbackPath,
@@ -163,37 +173,43 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, writerTokens: 
       const match = /^Bearer (\S+)$/i.exec(authorization ?? '');
       if (!match) throw new QaError(401, 'Sign in to prepare a post.');
       const token = await writerTokens.verify(match[1]);
-      if (!token) throw new QaError(401, 'Sign in again to prepare a post.');
+      if (!token || !await accounts.writerExists(token.ownerId)) throw new QaError(401, 'Sign in again to prepare a post.');
       if (!token.scope.split(/\s+/).includes(writeScope)) {
         throw new QaError(403, 'Allow posting access to prepare a draft.');
       }
       return token.ownerId;
     },
-    async beginLogin(id?: string) {
-      return browser.begin(loginKey(id));
+    async beginLogin(id?: string, next?: string | null) {
+      return browser.begin(loginKey(id, next));
     },
-    async beginInvitedLogin(id?: string) {
-      const key = loginKey(id);
+    async beginInvitedLogin(id?: string, next?: string | null) {
+      const key = loginKey(id, next);
       const challenge = randomToken();
       return { challenge, cookie: cookie(await issue('qa-invited-login', { id: key, challenge }, 600), 600) };
     },
-    async checkInvitedLogin(header: string | undefined, id: string | undefined, challenge: string | null) {
+    async checkInvitedLogin(header: string | undefined, id: string | undefined, challenge: string | null, next?: string | null) {
       const claims = await verify(header, 'qa-invited-login');
-      if (!claims || !challenge || loginKey(id) !== claims.id || challenge !== claims.challenge) {
+      if (!claims || !challenge || loginKey(id, next) !== claims.id || challenge !== claims.challenge) {
         throw new QaError(403, 'Sign-in expired. Open the original sign-in or draft link again.');
       }
       return challenge;
     },
     reviewCookie,
+    clearSession: () => cookie('', 0),
+    postSignIn: (next?: string | null) => {
+      const key = loginKey(undefined, next);
+      return key === siteSignIn ? '/connector#webmcp' : key;
+    },
     async finishLogin(header: string | undefined, search: string) {
-      const { key, ownerId } = await browser.finish(header, search);
-      if (key !== siteSignIn && !draftId.test(key)) throw new QaError(400, 'Invalid sign-in link.');
-      return { draft: key === siteSignIn ? null : key, cookie: await reviewCookie(ownerId) };
+      const { key, ...login } = await browser.finish(header, search);
+      const destination = draftId.test(key) ? `/v1/publish/${key}` : loginKey(undefined, key);
+      return { destination: destination === siteSignIn ? '/connector#webmcp' : destination, cookie: await reviewCookie(login) };
     },
     async session(header: string | undefined) {
       const claims = await verify(header, 'qa-review');
-      if (typeof claims?.sub !== 'string' || typeof claims.csrf !== 'string') return null;
-      return { ownerId: claims.sub, csrf: claims.csrf };
+      if (typeof claims?.sub !== 'string' || typeof claims.csrf !== 'string' || typeof claims.sessionKey !== 'string' ||
+          await accounts.sessionKey(claims.sub) !== claims.sessionKey) return null;
+      return { ownerId: claims.sub, csrf: claims.csrf, sessionKey: claims.sessionKey };
     }
   };
 }

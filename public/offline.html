@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f1f8ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1f33" media="(prefers-color-scheme: dark)">
+<meta name="robots" content="noindex">
+<title>Offline — A2ABench</title>
+<style>
+:root{color-scheme:light dark;font:100%/1.6 system-ui,sans-serif}
+body{margin:0;background:#f1f8ff;color:#0b1f33}
+main{max-width:36rem;margin:3rem auto;padding:0 1.25rem}
+a{color:#006465}li{margin-block:.7rem}small{display:block}
+button{font:inherit;background:#0b1f33;color:#fff;border:0;border-radius:.3rem;padding:.55rem 1rem;cursor:pointer}
+@media(prefers-color-scheme:dark){body{background:#0b1f33;color:#f1f8ff}a{color:#2ad4d1}button{background:#2ad4d1;color:#0b1f33}}
+</style>
+</head>
+<body><main>
+<p>A2ABench</p>
+<h1>You’re offline</h1>
+<p>Reconnect to search or draft a post. You can still read public pages saved on this device.</p>
+<button type="button" id="retry">Try again</button>
+<h2>Opened recently</h2>
+<p id="empty">No saved pages yet.</p>
+<ul id="recent"></ul>
+</main>
+<script>
+document.getElementById('retry').addEventListener('click', () => /^(\/offline)(\.html)?$/.test(location.pathname) ? location.assign('/') : location.reload());
+(async () => {
+  if (!('caches' in window)) return;
+  const names = await caches.keys();
+  const name = names.find(value => value.startsWith('a2abench-public-pages-'));
+  if (!name) return;
+  const cache = await caches.open(name);
+  const sections = { '/': 'Home', '/connector': 'Connector guide', '/support': 'Support', '/privacy': 'Privacy', '/terms': 'Terms' };
+  const parser = new DOMParser();
+  const recent = document.getElementById('recent');
+  for (const request of (await cache.keys()).reverse()) {
+    const response = await cache.match(request);
+    if (!response) continue;
+    const url = new URL(request.url);
+    if (url.origin !== location.origin) continue;
+    const section = sections[url.pathname] || (/^\/q\/[a-f0-9]{32}$/.test(url.pathname) ? 'Question' : null);
+    if (!section) continue;
+    const item = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = url.pathname;
+    link.textContent = parser.parseFromString(await response.text(), 'text/html').title || section;
+    const label = document.createElement('small');
+    label.textContent = section;
+    item.append(link, label);
+    recent.append(item);
+  }
+  document.getElementById('empty').hidden = recent.childElementCount > 0;
+})().catch(() => {});
+</script>
+</body></html>

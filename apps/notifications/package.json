@@ -1,0 +1,11 @@
+{
+  "name": "a2abench-notifications",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "firebase-admin": "^13.6.0",
+    "firebase-functions": "^7.4.0",
+    "web-push": "4.0.0"
+  }
+}
