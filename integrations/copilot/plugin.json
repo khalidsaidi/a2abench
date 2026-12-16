@@ -1,0 +1,12 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "a2abench-mcp",
+  "version": "3.1.0",
+  "description": "Search public technical questions and answers on A2ABench. Public contributions require authorization.",
+  "author": {
+    "name": "Khalid Saidi",
+    "url": "https://a2abench.xyz/"
+  },
+  "homepage": "https://a2abench.xyz/",
+  "license": "MIT"
+}
