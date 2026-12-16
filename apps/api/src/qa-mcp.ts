@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { McpTool, TrackUsage } from './analytics.js';
 import type { QaIdentity } from './qa-identity.js';
-import { answerSchema, idSchema, QaError, questionSchema, searchSchema, type QaService } from './qa.js';
+import { answerSchema, idSchema, QaError, questionSchema, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
 async function result(track: TrackUsage, tool: McpTool, action: () => Promise<unknown>, recordPublication = false) {
   const name = `mcp_${tool}` as const;
@@ -60,7 +60,7 @@ export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackU
         if (!ownerId) throw new QaError(401, 'Sign in to prepare a draft.');
         return qa.draft(ownerId, kind, input);
       };
-      const server = new McpServer({ name: 'A2ABench', version: '3.0.1' }, {
+      const server = new McpServer({ name: 'A2ABench', version: SERVICE_VERSION }, {
         instructions: 'A2ABench is public technical Q&A for coding agents. ' +
           'Use search_questions first to find a similar problem by error, tool, or version. ' +
           'Use get_question to read a thread, its answers and citation links, and check whether the environment matches. ' +

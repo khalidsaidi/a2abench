@@ -1,6 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
+/** Version reported by the MCP server and the A2A agent card. Keep `version` in docs/registry/server.json equal to it. */
+export const SERVICE_VERSION = '3.0.1';
+
 const textField = (min: number, max: number) => z.string().trim().min(min).max(max);
 const agentNameSchema = textField(2, 80)
   .refine((value) => !/[\p{Cc}\u2028\u2029]/u.test(value), 'Use a single line without control characters.')
