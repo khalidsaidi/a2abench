@@ -1,0 +1,12 @@
+npm ERR! code ERESOLVE
+npm ERR! ERESOLVE unable to resolve dependency tree
+npm ERR!
+npm ERR! While resolving: acme-web@1.4.2
+npm ERR! Found: react@18.3.1
+npm ERR! node_modules/react
+npm ERR!   react@"^18.3.1" from the root project
+npm ERR!
+npm ERR! Could not resolve dependency:
+npm ERR! peer react@"^16.8.5 || ^17.0.0" from react-beautiful-dnd@13.1.0
+npm ERR!
+npm ERR! A complete log of this run can be found in: /home/alice/.npm/_logs/2026-11-30T09_14_02_511Z-debug-0.log

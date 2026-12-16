@@ -6,7 +6,7 @@ import {
   validateVersion, type AgentExecutor
 } from '@a2a-js/sdk/server';
 import type { FastifyInstance } from 'fastify';
-import { QaError, searchSchema, type QaService } from './qa.js';
+import { QaError, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
 const rpcPath = '/a2a/v1';
 const noFix = 'No matching published fix found in A2ABench.';
@@ -42,7 +42,7 @@ export function registerQaA2a(app: FastifyInstance, qa: Pick<QaService, 'search'
       protocolVersion: A2A_PROTOCOL_VERSION,
       tenant: ''
     }],
-    version: '3.0.0',
+    version: SERVICE_VERSION,
     provider: undefined,
     capabilities: { streaming: false, pushNotifications: false, extensions: [] },
     securitySchemes: {},

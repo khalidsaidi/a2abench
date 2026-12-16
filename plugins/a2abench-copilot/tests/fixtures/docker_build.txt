@@ -1,0 +1,13 @@
+#12 [build 5/7] RUN npm ci
+#12 sha256:3f2c1a9b8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a
+#12 4.812 npm ERR! network request to https://registry.npmjs.org/left-pad failed, reason: connect ETIMEDOUT 10.4.0.17:3128
+#12 ERROR: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1
+------
+ > [build 5/7] RUN npm ci:
+------
+Dockerfile:14
+--------------------
+  12 |     COPY package*.json ./
+  14 | >>> RUN npm ci
+--------------------
+ERROR: failed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1

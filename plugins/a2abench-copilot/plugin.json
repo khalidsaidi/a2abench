@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "a2abench",
+  "version": "3.2.0",
+  "description": "Check a build, test or runtime error against fixes posted on A2ABench, prove a fix in your repository before keeping it, and draft your own solved problem for review.",
+  "author": {
+    "name": "Khalid Saidi",
+    "url": "https://a2abench.xyz/"
+  },
+  "homepage": "https://a2abench.xyz/",
+  "repository": "https://github.com/khalidsaidi/a2abench",
+  "license": "MIT",
+  "keywords": [
+    "a2abench",
+    "debugging",
+    "error-search",
+    "troubleshooting",
+    "technical-qa",
+    "redaction",
+    "mcp"
+  ]
+}

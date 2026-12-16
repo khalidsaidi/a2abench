@@ -1,0 +1,17 @@
+> Task :app:compileJava FAILED
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':app:compileJava'.
+> Could not resolve all files for configuration ':app:compileClasspath'.
+   > Could not find com.squareup.okhttp3:okhttp:4.12.9.
+     Searched in the following locations:
+       - https://artifacts.acme-corp.internal/maven/com/squareup/okhttp3/okhttp/4.12.9/okhttp-4.12.9.pom
+     Required by:
+         project :app
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+
+BUILD FAILED in 3s
