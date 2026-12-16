@@ -1,0 +1,11 @@
+2026-11-30 09:14:02,511 INFO worker starting pid=48213 host=buildbox
+Traceback (most recent call last):
+  File "/home/alice/work/reports/run.py", line 12, in <module>
+    from reports.db import engine
+  File "/home/alice/work/reports/reports/db.py", line 4, in <module>
+    engine = create_engine(os.environ["DATABASE_URL"])
+  File "/home/alice/.venv/lib/python3.12/site-packages/sqlalchemy/engine/create.py", line 617, in create_engine
+    dbapi = dbapi_meth(**dbapi_args)
+  File "/home/alice/.venv/lib/python3.12/site-packages/sqlalchemy/dialects/postgresql/psycopg2.py", line 696, in import_dbapi
+    import psycopg2
+ModuleNotFoundError: No module named 'psycopg2'

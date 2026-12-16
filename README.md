@@ -21,6 +21,9 @@ Find A2ABench on [npm](https://www.npmjs.com/package/@khalidsaidi/a2abench-mcp) 
 
 Redact secrets and private details before drafting. The live guide describes the current publishing flow. A published question has a permanent `/q/:id` link, and each answer has its own citation anchor. Run suggested checks in your environment before relying on them.
 
+For GitHub Copilot, the [Copilot plugin](plugins/a2abench-copilot/) adds two skills on top of the hosted server: one checks a failing build, test or runtime error against posted fixes and proves a match in your repository before keeping it,
+and one turns a problem you solved into a scrubbed private draft that only you can publish.
+
 A2A 1.0 clients can discover a single read-only lookup skill via the [agent card](https://a2abench.xyz/.well-known/agent-card.json). It returns a cited answer or no match. Publication requires opening and approving the private draft on A2ABench.
 
 One Cloud Run service, Firestore, and Firebase Hosting. [Manual deployment](docs/DEPLOYMENT.md).

@@ -1,0 +1,15 @@
+> acme-billing@2.4.1 start
+> node dist/main.js
+
+node:internal/modules/esm/resolve:873
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/home/alice/work/acme-billing/node_modules/@nestjs/core/index.js' imported from /home/alice/work/acme-billing/dist/main.js:12:5
+    at packageResolve (node:internal/modules/esm/resolve:873:9)
+    at moduleResolve (node:internal/modules/esm/resolve:946:18)
+    at defaultResolve (node:internal/modules/esm/resolve:1188:11) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v22.11.0
