@@ -39,3 +39,21 @@ For invited-account sign-in, enable email/password in Firebase Authentication wi
 The Chrome WebMCP origin trial for `https://a2abench.xyz` and its subdomains expires March 29, 2027 at 5 p.m. Pacific (March 30, 00:00 UTC). Firebase Hosting serves the first-party `Origin-Trial` header. The page script registers all four tools. It reads public JSON without credentials. `POST /v1/drafts/questions` and `POST /v1/drafts/answers` accept the corresponding MCP tool's JSON input only from the site origin with a signed browser session. They return the same private draft and use the same validation and limits as MCP. `GET /v1/drafts/sign-in` starts browser sign-in when needed. Only the existing review page publishes.
 
 When editing `public/webmcp.js`, replace the URL version in `public/*.html` and `apps/api/src/qa-webmcp.ts` with the first ten hex digits of the file's SHA-256. Update the full SHA-256 in base64 in `apps/api/src/qa-webmcp.ts` for integrity and the content security policy on server-rendered pages. Deploy both Hosting and Cloud Run.
+
+## Publishing to the MCP Registry
+
+The registry entry `io.github.khalidsaidi/a2abench` is `docs/registry/server.json`. Its `version` equals `SERVICE_VERSION` in `apps/api/src/qa.ts`, which the deployed MCP server reports. The npm package entry keeps the version published on npm, which can differ. The description is limited to 100 characters. A published version cannot be edited, so raise `version` to change the entry.
+
+Publishing is manual. Deploy the matching service first, then run the `Publish to MCP Registry` workflow from `main`:
+
+```sh
+gh workflow run publish-mcp-registry.yml --ref main -f action=publish
+```
+
+The workflow downloads `mcp-publisher` at a pinned release and checks its SHA-256, validates the file, signs in with GitHub OIDC, and runs `mcp-publisher publish docs/registry/server.json`. It needs no secrets and publishes nothing to npm. When raising `MCP_PUBLISHER_VERSION`, replace `MCP_PUBLISHER_SHA256` with the `mcp-publisher_linux_amd64.tar.gz` line from that release's checksums file.
+
+To mark superseded versions as deprecated, run the same workflow with `action=deprecate`. `versions` defaults to 0.1.5 through 0.1.32, whose remote endpoints are retired; pass another space-separated list to override it. For each version it runs `mcp-publisher status --status deprecated --message "..." io.github.khalidsaidi/a2abench <version>`. Deprecated versions stay listed with the message. Do not use `--all-versions`, which would also deprecate the current version.
+
+```sh
+gh workflow run publish-mcp-registry.yml --ref main -f action=deprecate
+```
