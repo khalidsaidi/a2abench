@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { TrackUsage } from './analytics.js';
-import { isAppShell, renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
-import { webMcpPolicy, webMcpScript } from './qa-webmcp.js';
+import { isAppBinding, isAppShell, renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
+import { signInIntegrity } from './qa-pwa.js';
+import { webMcpIntegrity, webMcpScript } from './qa-webmcp.js';
 import { QaError, type Draft, type QaService } from './qa.js';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
@@ -38,12 +39,20 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
   const signInForm = (next: string | null) => next ? `${signInPath}?next=${encodeURIComponent(next)}` : signInPath;
   const showSignIn = (reply: FastifyReply, path: string, challenge: string, message?: string) =>
     reply.type('text/html; charset=utf-8').send(renderSignIn(path, challenge, message, webMcpScript, isAppShell(reply.request.headers['user-agent'])));
+  // The iOS app opens Google sign-in in the system sheet with the binding from its sign-in page. That browser can
+  // hold another session, so it always signs in again and returns a code to the app instead of a session.
+  const systemSheet = (request: FastifyRequest) => {
+    const params = new URL(request.url, baseUrl).searchParams;
+    const app = params.get('app');
+    return params.get('method') === 'google' && isAppBinding(app) ? app : undefined;
+  };
   const startSignIn = async (request: FastifyRequest, reply: FastifyReply, path: string, id?: string, next?: string | null) => {
-    if (invitedSignIn && (new URL(request.url, baseUrl).searchParams.get('method') !== 'google' || isAppShell(request.headers['user-agent']))) {
+    const app = systemSheet(request);
+    if (invitedSignIn && !app && (new URL(request.url, baseUrl).searchParams.get('method') !== 'google' || isAppShell(request.headers['user-agent']))) {
       const login = await identity.beginInvitedLogin(id, next);
       return showSignIn(reply.header('Set-Cookie', login.cookie), path, login.challenge);
     }
-    const login = await identity.beginLogin(id, next);
+    const login = await identity.beginLogin(id, next, app);
     return reply.header('Set-Cookie', login.cookie).redirect(login.url);
   };
   app.get(identity.resourceMetadataPath, async () => identity.resourceMetadata);
@@ -54,7 +63,7 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
     routes.addHook('onRequest', async (_request, reply) => {
       reply.header('Referrer-Policy', 'same-origin')
         .header('X-Content-Type-Options', 'nosniff')
-        .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; ${webMcpPolicy}`);
+        .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src '${webMcpIntegrity}' '${signInIntegrity}'; connect-src 'self'`);
     });
     routes.get(identity.callbackPath, async (request, reply) => {
       const result = await identity.finishLogin(request.headers.cookie, new URL(request.url, baseUrl).search);
@@ -62,9 +71,19 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
     });
     routes.get(signInPath, async (request, reply) => {
       const next = nextPage(request);
-      if (await identity.session(request.headers.cookie)) return reply.redirect(identity.postSignIn(next));
+      if (!systemSheet(request) && await identity.session(request.headers.cookie)) return reply.redirect(identity.postSignIn(next));
       return startSignIn(request, reply, signInForm(next), undefined, next);
     });
+    for (const method of ['google', 'apple'] as const) {
+      routes.post(`${signInPath}/${method}`, async (request, reply) => {
+        if (request.headers.origin !== baseUrl) throw new QaError(403, 'Open the A2ABench sign-in page before continuing.');
+        if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+          throw new QaError(415, 'Send the sign-in as JSON.');
+        }
+        const result = await identity.appSignIn(request.headers.cookie, method, request.body);
+        return reply.header('Set-Cookie', result.cookie).send({ destination: result.destination });
+      });
+    }
     if (invitedSignIn) {
       routes.post<{ Body: URLSearchParams }>(signInPath, async (request, reply) => {
         if (request.headers.origin !== baseUrl || !(request.body instanceof URLSearchParams) || request.body.get('decision') !== 'sign-in') {
@@ -90,7 +109,7 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
     }
     routes.get<{ Params: { id: string } }>('/v1/publish/:id', async (request, reply) => {
       const session = await identity.session(request.headers.cookie);
-      if (!session) return startSignIn(request, reply, `/v1/publish/${request.params.id}`, request.params.id);
+      if (!session || systemSheet(request)) return startSignIn(request, reply, `/v1/publish/${request.params.id}`, request.params.id);
       const draft = await qa.preview(session.ownerId, request.params.id);
       if ('publication' in draft) return reply.redirect(draft.publication.url);
       const title = draft.post.kind === 'answer' ? (await qa.get(draft.post.input.questionId)).title : undefined;

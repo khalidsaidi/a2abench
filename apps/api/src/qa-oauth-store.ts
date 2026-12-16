@@ -53,3 +53,31 @@ export function createOAuthStorage(db: Firestore, namespace: string) {
     };
   };
 }
+
+// Values that can be used once before they expire. They share the OAuth collection so its expiry cleanup applies.
+export function createSingleUse(db: Firestore, namespace: string) {
+  const documents = db.collection(`${namespace}_oauth`);
+  const document = (kind: string, id: string) => documents.doc(createHash('sha256').update(`${kind}\0${id}`).digest('hex'));
+  return {
+    async put(kind: string, id: string, payload: Record<string, string>, seconds: number) {
+      try {
+        await document(kind, id).create({ kind, payload, expiresAt: new Date(Date.now() + seconds * 1000) });
+        return true;
+      } catch (error) {
+        if ((error as { code?: unknown }).code === 6) return false; // Already stored.
+        throw error;
+      }
+    },
+    async take(kind: string, id: string) {
+      const ref = document(kind, id);
+      return db.runTransaction(async transaction => {
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) return undefined;
+        transaction.delete(ref);
+        return (snapshot.get('expiresAt')?.toMillis() ?? 0) > Date.now() ? snapshot.get('payload') as Record<string, string> : undefined;
+      });
+    }
+  };
+}
+
+export type SingleUse = ReturnType<typeof createSingleUse>;
