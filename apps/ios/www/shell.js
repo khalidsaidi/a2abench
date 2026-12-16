@@ -173,6 +173,47 @@
     applyPull(!pullLocked && !ownsDrag(event.target));
   }, { capture: true, passive: true });
 
+  // ---- Sign in with Apple --------------------------------------------------
+  // Resolves with { idToken, rawNonce, name?, email? } for the page's auth backend
+  // (for Firebase: OAuthProvider('apple.com').credential({ idToken, rawNonce })).
+  // Rejects with an AbortError when the person closes the sheet.
+  function appleSignIn() {
+    var bytes = crypto.getRandomValues(new Uint8Array(32));
+    var rawNonce = Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce)).then(function (digest) {
+      var hashed = Array.prototype.map.call(new Uint8Array(digest), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      return call('Shell', 'signInWithApple', { nonce: hashed });
+    }).then(function (result) {
+      return { idToken: result.identityToken, rawNonce: rawNonce, authorizationCode: result.authorizationCode || null, name: result.name || null, email: result.email || null };
+    }, function (error) {
+      if (error && error.code === 'CANCELED') throw new DOMException('Sign in cancelled', 'AbortError');
+      throw error;
+    });
+  }
+
+  // ---- Google sign-in -------------------------------------------------------
+  // Resolves with { idToken, accessToken } for the page's auth backend
+  // (for Firebase: GoogleAuthProvider.credential(idToken, accessToken)).
+  function googleSignIn() {
+    return call('Shell', 'signInWithGoogle').then(function (result) {
+      return { idToken: result.idToken, accessToken: result.accessToken || null };
+    }, function (error) {
+      if (error && error.code === 'CANCELED') throw new DOMException('Sign in cancelled', 'AbortError');
+      throw error;
+    });
+  }
+
+  // ---- Sign-in page in the system sheet --------------------------------------
+  // For sites whose server signs people in with a provider that refuses app web views.
+  // Opens an https page of this site in the system sign-in sheet and resolves with the
+  // <bundle id>://... address the site redirected to when it finished.
+  function webAuth(url) {
+    return call('Shell', 'webAuth', { url: String(url) }).then(function (result) { return result.url; }, function (error) {
+      if (error && error.code === 'CANCELED') throw new DOMException('Sign in cancelled', 'AbortError');
+      throw error;
+    });
+  }
+
   window.AppShell = {
     platform: 'ios',
     version: config.version || '',
@@ -180,6 +221,12 @@
     share: share,
     haptic: haptic,
     push: push,
+    // Present only in apps built with the Sign in with Apple capability.
+    appleSignIn: config.appleSignIn ? appleSignIn : null,
+    // Present only in apps configured with a Google iOS client ID.
+    googleSignIn: config.googleSignIn ? googleSignIn : null,
+    // Present in builds that can run a sign-in page in the system sheet.
+    webAuth: webAuth,
     openExternal: function (url) { return call('Shell', 'openExternal', { url: String(url) }); },
     // Pages with their own full-screen gestures can switch the shell's pull-to-refresh off and on.
     setPullToRefresh: function (enabled) { pullLocked = !enabled; applyPull(!!enabled); }

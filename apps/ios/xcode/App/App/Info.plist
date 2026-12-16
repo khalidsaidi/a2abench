@@ -45,8 +45,12 @@
 		<true/>
 		<key>BackgroundAudio</key>
 		<false/>
+		<key>AppleSignIn</key>
+		<true/>
+		<key>GoogleClientID</key>
+		<string></string>
 		<key>ScriptConfig</key>
-		<string>{"hosts":["a2abench.xyz"],"bundleId":"com.a2abench.app","version":"1.0.0","push":{}}</string>
+		<string>{"hosts":["a2abench.xyz"],"bundleId":"com.a2abench.app","version":"1.0.0","push":{},"appleSignIn":true,"googleSignIn":false}</string>
 	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

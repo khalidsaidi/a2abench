@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import WebKit
 import SafariServices
+import AuthenticationServices
+import CryptoKit
 import Capacitor
 
 // MARK: - SwiftUI entry point
@@ -27,6 +29,8 @@ struct ShellConfig {
     let lightStatusBar: Bool
     let pullToRefresh: Bool
     let backgroundAudio: Bool
+    let appleSignIn: Bool
+    let googleClientID: String
     let scriptConfigJSON: String
 
     private init() {
@@ -40,6 +44,8 @@ struct ShellConfig {
         lightStatusBar = dict["LightStatusBar"] as? Bool ?? false
         pullToRefresh = dict["PullToRefresh"] as? Bool ?? true
         backgroundAudio = dict["BackgroundAudio"] as? Bool ?? false
+        appleSignIn = dict["AppleSignIn"] as? Bool ?? false
+        googleClientID = dict["GoogleClientID"] as? String ?? ""
         scriptConfigJSON = dict["ScriptConfig"] as? String ?? "{}"
     }
 
@@ -179,15 +185,20 @@ final class ShellViewController: CAPBridgeViewController {
 // MARK: - Navigation rules and universal links
 
 @objc(ShellPlugin)
-final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
+final class ShellPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
     let identifier = "ShellPlugin"
     let jsName = "Shell"
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "openExternal", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "setPullToRefresh", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "setPullToRefresh", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signInWithApple", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signInWithGoogle", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "webAuth", returnType: CAPPluginReturnPromise)
     ]
 
     private var linkObserver: NSObjectProtocol?
+    private var appleSignIn: AppleSignIn?
+    private var googleSession: ASWebAuthenticationSession?
 
     override func load() {
         linkObserver = NotificationCenter.default.addObserver(
@@ -221,6 +232,155 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
             (self.bridge?.viewController as? ShellViewController)?.setPullToRefresh(enabled: enabled)
             call.resolve()
         }
+    }
+
+    // Shows the system Sign in with Apple sheet and hands the identity token back to the page.
+    // The page passes the SHA-256 of a nonce it keeps, so its auth backend can verify the token.
+    @objc func signInWithApple(_ call: CAPPluginCall) {
+        guard ShellConfig.shared.appleSignIn else {
+            call.reject("Sign in with Apple is not available in this app")
+            return
+        }
+        guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
+            call.reject("A nonce is required")
+            return
+        }
+        DispatchQueue.main.async {
+            let request = ASAuthorizationAppleIDProvider().createRequest()
+            request.requestedScopes = [.fullName, .email]
+            request.nonce = nonce
+            let flow = AppleSignIn(call: call, window: self.bridge?.viewController?.view.window) { [weak self] in
+                self?.appleSignIn = nil
+            }
+            self.appleSignIn = flow
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = flow
+            controller.presentationContextProvider = flow
+            controller.performRequests()
+        }
+    }
+
+    // Google does not allow its sign-in page inside an app's web view, so the app opens it in the
+    // system sign-in sheet (authorization code with PKCE, for the app's own iOS client ID) and hands
+    // Google's identity token back to the page.
+    @objc func signInWithGoogle(_ call: CAPPluginCall) {
+        let clientID = ShellConfig.shared.googleClientID
+        let suffix = ".apps.googleusercontent.com"
+        guard clientID.hasSuffix(suffix) else {
+            call.reject("Google sign-in is not available in this app")
+            return
+        }
+        let scheme = "com.googleusercontent.apps." + String(clientID.dropLast(suffix.count))
+        let redirect = scheme + ":/oauth2redirect"
+        let verifier = ShellPlugin.randomToken()
+        let state = ShellPlugin.randomToken()
+        let challenge = ShellPlugin.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
+        var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        components.queryItems = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: state)
+        ]
+        guard let url = components.url else {
+            call.reject("Could not start Google sign-in")
+            return
+        }
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
+                self?.googleSession = nil
+                if let failure = error as? ASWebAuthenticationSessionError, failure.code == .canceledLogin {
+                    call.reject("Google sign-in was cancelled", "CANCELED")
+                    return
+                }
+                let items = callback.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+                let value = { (name: String) in items.first(where: { $0.name == name })?.value }
+                guard error == nil, value("state") == state, let code = value("code") else {
+                    call.reject(error?.localizedDescription ?? "Google sign-in did not finish")
+                    return
+                }
+                ShellPlugin.exchangeGoogleCode(code, clientID: clientID, redirect: redirect, verifier: verifier, call: call)
+            }
+            session.presentationContextProvider = self
+            self.googleSession = session
+            if !session.start() {
+                self.googleSession = nil
+                call.reject("Could not start Google sign-in")
+            }
+        }
+    }
+
+    // Runs a sign-in page of the app's own site in the system sign-in sheet, for sites whose server
+    // does the provider sign-in itself. The site finishes by redirecting to <bundle id>://..., and
+    // that address is handed back to the page.
+    @objc func webAuth(_ call: CAPPluginCall) {
+        guard let value = call.getString("url"), let url = URL(string: value), url.scheme == "https",
+              ShellConfig.shared.isAppHost(url.host), let scheme = Bundle.main.bundleIdentifier else {
+            call.reject("A sign-in address on this app's own site is required")
+            return
+        }
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { [weak self] callback, error in
+                self?.googleSession = nil
+                if let failure = error as? ASWebAuthenticationSessionError, failure.code == .canceledLogin {
+                    call.reject("Sign-in was cancelled", "CANCELED")
+                    return
+                }
+                guard let callback else {
+                    call.reject(error?.localizedDescription ?? "Sign-in did not finish")
+                    return
+                }
+                call.resolve(["url": callback.absoluteString])
+            }
+            session.presentationContextProvider = self
+            self.googleSession = session
+            if !session.start() {
+                self.googleSession = nil
+                call.reject("Could not start sign-in")
+            }
+        }
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    private static func exchangeGoogleCode(_ code: String, clientID: String, redirect: String, verifier: String, call: CAPPluginCall) {
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "grant_type", value: "authorization_code"),
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "code_verifier", value: verifier)
+        ]
+        request.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        URLSession.shared.dataTask(with: request) { data, _, error in
+            guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let token = json["id_token"] as? String else {
+                call.reject(error?.localizedDescription ?? "Google did not return an identity token")
+                return
+            }
+            var result: [String: Any] = ["idToken": token]
+            if let access = json["access_token"] as? String { result["accessToken"] = access }
+            call.resolve(result)
+        }.resume()
+    }
+
+    private static func randomToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return base64URL(Data(bytes))
+    }
+
+    private static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
     // Own host stays in the web view; every other web link opens in the system browser sheet.
@@ -274,5 +434,51 @@ final class ShellPlugin: CAPPlugin, CAPBridgedPlugin {
         browser.preferredControlTintColor = presenter.view.tintColor
         browser.dismissButtonStyle = .close
         (presenter.presentedViewController ?? presenter).present(browser, animated: true)
+    }
+}
+
+/// One Sign in with Apple request: keeps the plugin call until the system sheet finishes.
+final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private let call: CAPPluginCall
+    private weak var window: UIWindow?
+    private let finished: () -> Void
+
+    init(call: CAPPluginCall, window: UIWindow?, finished: @escaping () -> Void) {
+        self.call = call
+        self.window = window
+        self.finished = finished
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        window ?? ASPresentationAnchor()
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        defer { finished() }
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = credential.identityToken,
+              let token = String(data: tokenData, encoding: .utf8) else {
+            call.reject("Apple did not return an identity token")
+            return
+        }
+        var result: [String: Any] = ["identityToken": token, "user": credential.user]
+        if let codeData = credential.authorizationCode, let code = String(data: codeData, encoding: .utf8) {
+            result["authorizationCode"] = code
+        }
+        if let components = credential.fullName {
+            let name = PersonNameComponentsFormatter().string(from: components)
+            if !name.isEmpty { result["name"] = name }
+        }
+        if let email = credential.email { result["email"] = email }
+        call.resolve(result)
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        defer { finished() }
+        if let failure = error as? ASAuthorizationError, failure.code == .canceled {
+            call.reject("Sign in with Apple was cancelled", "CANCELED")
+        } else {
+            call.reject(error.localizedDescription)
+        }
     }
 }
