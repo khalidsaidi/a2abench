@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, type Firestore, type Query } from 'firebase-admin/firestore';
+import type { AppleTokens } from './qa-apple.js';
 import type { QaIdentity } from './qa-identity.js';
 import { indexThread, QaError, type Thread } from './qa.js';
 
-type Login = { ownerId: string; email?: string; firebaseUid?: string };
+type Login = { ownerId: string; email?: string; firebaseUid?: string; appleRefreshToken?: string };
 
-export function createQaAccounts(db: Firestore, namespace: string) {
+export function createQaAccounts(db: Firestore, namespace: string, appleTokens: AppleTokens) {
   const accounts = db.collection(`${namespace}_accounts`);
   const threads = db.collection(`${namespace}_threads`);
   const drafts = db.collection(`${namespace}_drafts`);
@@ -46,14 +47,24 @@ export function createQaAccounts(db: Firestore, namespace: string) {
       const account = await accounts.doc(ownerId).get();
       return account.exists && !account.get('deleting');
     },
-    async delete(ownerId: string, sessionKey: string) {
+    async delete(ownerId: string, sessionKey: string, log: FastifyBaseLogger) {
       const accountRef = accounts.doc(ownerId);
-      const firebaseUid = await db.runTransaction(async transaction => {
+      const { firebaseUid, appleRefreshToken } = await db.runTransaction(async transaction => {
         const account = await transaction.get(accountRef);
         if (account.get('sessionKey') !== sessionKey) throw new QaError(401, 'Sign in again to delete this account.');
         transaction.update(accountRef, { deleting: true });
-        return account.get('firebaseUid') as string | undefined;
+        return {
+          firebaseUid: account.get('firebaseUid') as string | undefined,
+          appleRefreshToken: account.get('appleRefreshToken') as string | undefined
+        };
       });
+      // Ends the account's Sign in with Apple access. Deletion continues if Apple cannot be reached.
+      if (appleRefreshToken) {
+        try {
+          if (!appleTokens) throw new Error('Apple sign-in key is not configured');
+          await appleTokens.revoke(appleRefreshToken);
+        } catch (error) { log.error({ reason: (error as Error).message }, 'Apple sign-in access was not revoked'); }
+      }
 
       for (const doc of (await threads.select('ownerId', 'answers').get()).docs) {
         const answers: Thread['answers'] = doc.get('answers') ?? [];
@@ -104,7 +115,7 @@ export function registerQaAccounts(app: FastifyInstance, accounts: QaAccounts, i
     if ((request.body as { confirmation?: unknown } | undefined)?.confirmation !== 'DELETE') {
       throw new QaError(400, 'Type DELETE to confirm.');
     }
-    await accounts.delete(session.ownerId, session.sessionKey);
+    await accounts.delete(session.ownerId, session.sessionKey, request.log);
     return reply.header('Set-Cookie', identity.clearSession()).code(204).send();
   });
 }

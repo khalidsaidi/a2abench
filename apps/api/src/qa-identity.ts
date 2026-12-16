@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { FastifyBaseLogger } from 'fastify';
 import { getAuth } from 'firebase-admin/auth';
 import { createRemoteJWKSet, errors, jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import * as oidc from 'openid-client';
 import type { QaAccounts } from './qa-accounts.js';
+import { appBundleId, appleIssuer, type AppleTokens } from './qa-apple.js';
 import type { SingleUse } from './qa-oauth-store.js';
 import { signInScript } from './qa-pwa.js';
 import { QaError } from './qa.js';
@@ -16,8 +18,6 @@ const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
 // The iOS app shell adds this token to its User-Agent. Google sign-in cannot complete in its web view, so newer
 // shells open it in the system sign-in sheet and show Apple's own sheet for Sign in with Apple.
 export const isAppShell = (userAgent: string | undefined) => /\bAppShell\b/.test(userAgent ?? '');
-const appBundleId = 'com.a2abench.app';
-const appleIssuer = 'https://appleid.apple.com';
 const appleKeys = createRemoteJWKSet(new URL(`${appleIssuer}/auth/keys`));
 const ownerIdFor = (issuer: string, subject: string) => createHash('sha256').update(`${issuer}\0${subject}`).digest('hex');
 // Ties a sign-in finished in the system sheet to the sign-in page that started it, without revealing the challenge.
@@ -68,7 +68,7 @@ async function verifyAppleSignIn(idToken: unknown, rawNonce: unknown) {
   }
   const verified = claims.email_verified === true || claims.email_verified === 'true';
   return {
-    nonce, expiresIn: claims.exp - Math.floor(Date.now() / 1000),
+    nonce, expiresIn: claims.exp - Math.floor(Date.now() / 1000), subject: claims.sub,
     login: { ownerId: ownerIdFor(appleIssuer, claims.sub), ...(verified && typeof claims.email === 'string' ? { email: claims.email } : {}) }
   };
 }
@@ -189,7 +189,7 @@ export type SignIn = Awaited<ReturnType<typeof createSignIn>>;
 export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAccounts, writerTokens: {
   issuer: string;
   verify(token: string): Promise<{ ownerId: string; scope: string } | null>;
-}, singleUse: SingleUse) {
+}, singleUse: SingleUse, appleTokens: AppleTokens) {
   const callbackPath = '/v1/publish/callback';
   const resourceMetadataPath = '/.well-known/oauth-protected-resource/mcp';
   const resource = `${baseUrl}/mcp`;
@@ -256,7 +256,7 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
       return { destination: `${appBundleId}://sign-in?code=${code}`, cookie: browser.clearCookie() };
     },
     // The app's sign-in page proves it is the page the server rendered, as the invited-account form does.
-    async appSignIn(header: string | undefined, method: 'google' | 'apple', body: unknown) {
+    async appSignIn(header: string | undefined, method: 'google' | 'apple', body: unknown, log: FastifyBaseLogger) {
       const input = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
       const claims = await verify(header, 'qa-invited-login');
       if (typeof claims?.id !== 'string' || typeof claims.challenge !== 'string' || input.challenge !== claims.challenge) {
@@ -270,6 +270,12 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
           throw new QaError(401, 'Apple sign-in could not be verified. Try again.');
         }
         login = apple.login;
+        // Kept so that deleting the account can end its Sign in with Apple access. Sign-in works without it.
+        const code = input.authorizationCode;
+        if (appleTokens && typeof code === 'string' && code && code.length <= 2048) {
+          try { login = { ...login, appleRefreshToken: await appleTokens.exchange(code, apple.subject) }; }
+          catch (error) { log.warn({ reason: (error as Error).message }, 'Apple refresh token was not stored'); }
+        }
       } else {
         const code = typeof input.code === 'string' && /^[A-Za-z0-9_-]{43}$/.test(input.code)
           ? await singleUse.take('AppSignIn', input.code) : undefined;

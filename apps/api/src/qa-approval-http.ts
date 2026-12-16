@@ -80,7 +80,7 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
         if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
           throw new QaError(415, 'Send the sign-in as JSON.');
         }
-        const result = await identity.appSignIn(request.headers.cookie, method, request.body);
+        const result = await identity.appSignIn(request.headers.cookie, method, request.body, request.log);
         return reply.header('Set-Cookie', result.cookie).send({ destination: result.destination });
       });
     }

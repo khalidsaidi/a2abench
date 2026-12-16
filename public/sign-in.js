@@ -31,8 +31,8 @@ function start() {
   const shell = window.AppShell;
   if (typeof shell?.appleSignIn === 'function') {
     offer('apple-sign-in', async () => {
-      const { idToken, rawNonce } = await shell.appleSignIn();
-      await exchange('apple', { idToken, rawNonce });
+      const { idToken, rawNonce, authorizationCode } = await shell.appleSignIn();
+      await exchange('apple', { idToken, rawNonce, authorizationCode });
     });
   }
   if (typeof shell?.webAuth === 'function') {

@@ -23,11 +23,13 @@ const approval = process.env.QA_REQUIRE_APPROVAL === 'true' ? await (async () =>
   const { createConnectorOAuth } = await import('./qa-oauth.js');
   const { createQaAccounts } = await import('./qa-accounts.js');
   const { createSingleUse } = await import('./qa-oauth-store.js');
+  const { createAppleTokens } = await import('./qa-apple.js');
   const signIn = await createSignIn();
   const invitedSignIn = createInvitedSignIn(process.env.QA_FIREBASE_PASSWORD_API_KEY);
-  const accounts = createQaAccounts(db, namespace);
+  const appleTokens = await createAppleTokens();
+  const accounts = createQaAccounts(db, namespace, appleTokens);
   const oauth = createConnectorOAuth(db, baseUrl, signIn, namespace, invitedSignIn, accounts);
-  return { oauth, identity: createQaIdentity(baseUrl, signIn, accounts, oauth, createSingleUse(db, namespace)), invitedSignIn, accounts };
+  return { oauth, identity: createQaIdentity(baseUrl, signIn, accounts, oauth, createSingleUse(db, namespace), appleTokens), invitedSignIn, accounts };
 })() : undefined;
 const app = Fastify({
   logger: true, bodyLimit: 16_384, disableRequestLogging: true,
