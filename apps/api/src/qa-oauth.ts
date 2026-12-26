@@ -10,6 +10,8 @@ import { QaError } from './qa.js';
 const connectPath = '/oauth/connect';
 const callbackPath = `${connectPath}/callback`;
 const publicCallbackPath = '/v1/connect/callback';
+const day = 24 * 3600;
+const grantLifetime = 30 * day;
 const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[symbol] ?? symbol);
 
@@ -45,8 +47,17 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
     scopes: ['openid', 'offline_access', writeScope],
     discovery: { service_documentation: `${baseUrl}/connector` },
     pkce: { required: () => true },
-    ttl: { AccessToken: 3600, AuthorizationCode: 120, Grant: 30 * 24 * 3600, Interaction: 600,
-      RefreshToken: 30 * 24 * 3600, Session: 8 * 3600 },
+    ttl: { AccessToken: 3600, AuthorizationCode: 120, Grant: grantLifetime, Interaction: 600,
+      RefreshToken: grantLifetime, Session: 8 * 3600 },
+    // A client that omits grant_types on registration can still renew its connection.
+    clientDefaults: { grant_types: ['authorization_code', 'refresh_token'] },
+    // MCP clients often request only the resource scope. A connection must not end with the first access token
+    // or with the browser session that approved it, so renewal does not depend on offline_access.
+    issueRefreshToken: async (_context, client) => client.grantTypeAllowed('refresh_token'),
+    expiresWithSession: async () => false,
+    // Reusing a rotated refresh token revokes the whole connection, and a retried request reuses one. Rotate
+    // late in a token's life instead of on every use, so a lost response does not disconnect the client.
+    rotateRefreshToken: context => (context.oidc.entities.RefreshToken?.ttlPercentagePassed() ?? 0) >= 70,
     features: {
       devInteractions: { enabled: false },
       registration: { enabled: true, issueRegistrationAccessToken: false },
@@ -88,6 +99,19 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
     }
   });
   provider.proxy = true;
+  // A connection in use stays connected: each renewal moves the grant's expiry forward with the refresh token's.
+  provider.use(async (context, next) => {
+    await next();
+    const grant = context.oidc?.entities.Grant;
+    if (context.oidc?.route !== 'token' || context.status !== 200 || context.oidc.params?.grant_type !== 'refresh_token' ||
+        !grant?.exp || grant.exp - Math.floor(Date.now() / 1000) > grantLifetime - day) return;
+    try {
+      grant.exp = Math.floor(Date.now() / 1000) + grantLifetime;
+      await grant.save();
+    } catch (error) {
+      console.error('Could not extend an OAuth grant.', error);
+    }
+  });
   const serve = provider.callback();
   let registrationWindow = { minute: -1, count: 0 };
 
@@ -95,7 +119,7 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
   const details = async (request: IncomingMessage, response: ServerResponse) => {
     try { return await provider.interactionDetails(request, response); }
     catch (error) {
-      if (error instanceof errors.SessionNotFound) throw new QaError(400, 'Connection expired. Open A2ABench from your MCP client again.');
+      if (error instanceof errors.SessionNotFound) throw new QaError(400, 'This connection request was already completed or has expired. Return to your MCP client. If it is not connected, start the connection from there again.');
       throw error;
     }
   };
