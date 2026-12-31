@@ -51,6 +51,13 @@ app.setErrorHandler((error, request, reply) => {
   return reply.code(503).send({ error: 'Q&A is unavailable.' });
 });
 app.get('/health', async () => ({ ok: true }));
+// OpenAI verifies a connector's host by reading a token here. The site serves its own from Hosting; this one is for
+// the direct host (QA_MCP_DIRECT_ORIGIN), which Hosting does not front.
+app.get('/.well-known/openai-apps-challenge', async (_request, reply) => {
+  const token = process.env.QA_OPENAI_APPS_CHALLENGE?.trim();
+  if (!token) return reply.code(404).send({ error: 'Not found.' });
+  return reply.type('text/plain; charset=utf-8').send(token);
+});
 // Shows whether the path to this service passes a response through as it is written: three events, two seconds
 // apart. In-chat confirmation prompts need that. `curl -N` prints them one by one when it does.
 app.get('/v1/stream-check', (_request, reply) => {
