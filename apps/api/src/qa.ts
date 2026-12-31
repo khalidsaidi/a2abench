@@ -61,6 +61,7 @@ export interface QaStore {
   threadDates(): Promise<{ id: string; modifiedAt: string }[]>;
   search(terms: string[]): Promise<Thread[]>;
   unanswered(): Promise<Thread[]>;
+  ownedBy(ownerId: string): Promise<Thread[]>;
   transact<Result>(run: (transaction: Transaction) => Promise<Result>): Promise<Result>;
 }
 
@@ -219,6 +220,13 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       close.sort((first, second) => second.score - first.score
         || second.thread.publishedAt.localeCompare(first.thread.publishedAt));
       return { results: close.slice(0, 12).map(({ thread }) => searchResult(thread)) };
+    },
+    /** Answers other contributors posted on this owner's questions after `since`, newest first. */
+    async answersFor(ownerId: string, since?: string) {
+      const found = (await store.ownedBy(ownerId)).flatMap(thread => thread.answers
+        .filter(answer => answer.ownerId !== ownerId && (!since || answer.publishedAt > since))
+        .map(answer => ({ questionId: thread.id, title: thread.title, answeredAt: answer.publishedAt, url: answerUrl(thread.id, answer.id) })));
+      return found.sort((first, second) => second.answeredAt.localeCompare(first.answeredAt)).slice(0, 5);
     },
     async answer(input: unknown) {
       const post = preparePost('answer', input);

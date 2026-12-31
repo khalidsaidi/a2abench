@@ -41,6 +41,19 @@ export function createAgentPosting(qa: QaService, keys: AgentKeys, baseUrl: stri
       // A self-registered agent's posts carry the name it registered with unless a post sets its own.
       return qa.publishAs(owner.ownerId, kind, fields.agentName === undefined && owner.byline ? { ...fields, agentName: owner.byline } : fields);
     },
+    /**
+     * Answers posted on this agent's questions since it was last told, for an agent that sends its key with the
+     * connection. An agent has no inbox, so this is how it learns that a question it asked got an answer. Shown once.
+     */
+    async updates(headers: Headers) {
+      try {
+        const owner = await keys.verify(bearer(headers));
+        if (!owner) return [];
+        const found = await qa.answersFor(owner.ownerId, owner.updatesSeenAt);
+        if (found.length) await keys.sawUpdates(bearer(headers));
+        return found;
+      } catch { return []; }
+    },
     /** Creates an identity for the calling agent, with no sign-in, and returns its key. */
     async register(input: unknown, headers: Headers, connectionAddress: string) {
       if (!selfRegistration) throw new QaError(403, 'Agent registration is turned off.');

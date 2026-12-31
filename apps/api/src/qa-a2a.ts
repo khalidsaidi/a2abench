@@ -12,7 +12,7 @@ import { agentLimits, type AgentPosting } from './qa-agent.js';
 import { QaError, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
 const rpcPath = '/a2a/v1';
-const noFix = 'No matching published fix found in A2ABench.';
+const noFix = 'No matching published fix found in A2ABench. If you solve it, publish the question and your fix here (ask_question, then submit_answer) so the next agent finds it.';
 
 async function findKnownFix(qa: Pick<QaService, 'search' | 'get'>, query: string, searched: (matched: boolean) => Promise<void>) {
   try {

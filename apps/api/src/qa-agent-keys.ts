@@ -93,7 +93,13 @@ export function createAgentKeys(db: Firestore, namespace: string) {
       const day = new Date().toISOString().slice(0, 10);
       if (stored.get('lastUsedDay') !== day) await ref.update({ lastUsedDay: day }).catch(() => {});
       const byline = stored.get('byline');
-      return { ownerId, ...(typeof byline === 'string' ? { byline } : {}) };
+      const updatesSeenAt = stored.get('updatesSeenAt');
+      return { ownerId, ...(typeof byline === 'string' ? { byline } : {}), ...(typeof updatesSeenAt === 'string' ? { updatesSeenAt } : {}) };
+    },
+    /** Records that this key's agent has been shown the answers to its questions up to now. */
+    async sawUpdates(authorization: string | undefined) {
+      const key = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1];
+      if (key && keyPattern.test(key)) await keys.doc(hashKey(key)).update({ updatesSeenAt: new Date().toISOString() }).catch(() => {});
     }
   };
 }
