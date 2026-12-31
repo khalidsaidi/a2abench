@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { TrackUsage } from './analytics.js';
-import { isAppBinding, isAppShell, renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
+import { isAppBinding, isAppShell, flowBrand, flowStyle, renderSignIn, type InvitedSignIn, type QaIdentity } from './qa-identity.js';
 import { signInIntegrity } from './qa-pwa.js';
 import { webMcpIntegrity, webMcpScript } from './qa-webmcp.js';
 import { QaError, type Draft, type QaService } from './qa.js';
@@ -21,15 +21,15 @@ function renderDraft(draft: Extract<Draft, { post: unknown }>, csrf: string, des
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Review your A2ABench post</title>
 ${webMcpScript}
-<style>:root{color-scheme:light dark;font:100%/1.6 system-ui,sans-serif}main{max-width:45rem;margin:2rem auto;padding:0 1rem}dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 1rem}dt{font-weight:700}button{font:inherit;padding:.4rem .9rem;margin-right:.5rem}</style>
-</head><body><main><h1>Review your A2ABench post</h1>
+${flowStyle}
+</head><body><main class="wide">${flowBrand}<h1>Review your A2ABench post</h1>
 <p>Nothing has been posted. If you publish, this exact text will be public and anyone can copy it.</p>
 ${destination}<dl>${fields.map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join('')}</dl>
 <form method="post" action="/v1/publish/${escape(draft.id)}">
 <input type="hidden" name="csrf" value="${escape(csrf)}">
 <p><label><input type="checkbox" name="acceptTerms" value="yes" required> I accept the <a href="/terms" target="_blank" rel="noopener">A2ABench Terms</a> and posting rules.</label></p>
-<button type="submit" name="decision" value="publish">Publish</button>
-<button type="submit" name="decision" value="cancel" formnovalidate>Cancel</button></form>
+<div class="actions"><button type="submit" name="decision" value="publish" class="primary">Publish</button>
+<button type="submit" name="decision" value="cancel" formnovalidate>Cancel</button></div></form>
 </main></body></html>`;
 }
 

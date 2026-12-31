@@ -37,18 +37,23 @@ const ownerIdFor = (issuer: string, subject: string) => createHash('sha256').upd
 const appBinding = (challenge: string) => createHash('sha256').update(challenge).digest('base64url');
 export const isAppBinding = (value: string | null): value is string => !!value && /^[A-Za-z0-9_-]{43}$/.test(value);
 
+/** Look shared by the pages a person passes through to sign in, connect a client and review a post. */
+export const flowStyle = `<style>:root{color-scheme:dark;--ink:#f1f8ff;--muted:#b4c7d8;--base:#0b1f33;--panel:#10283f;--line:#365268;--signal:#2ad4d1}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--base);color:var(--ink);font:1rem/1.55 "Trebuchet MS",system-ui,sans-serif;padding:clamp(1.5rem,8vh,5rem) 1rem}main{width:min(100%,30rem);margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:2rem}main.wide{width:min(100%,44rem)}.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.05rem;margin:0 0 1.5rem;color:var(--ink)}.mark{border:.2rem solid var(--signal);width:1.05rem;height:.85rem}h1{font-size:1.5rem;line-height:1.25;margin:0 0 .75rem}p{margin:0 0 1rem;color:var(--muted)}p strong{color:var(--ink)}a{color:var(--signal);text-underline-offset:.2em}.btn,button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.55rem 1.2rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-weight:700;text-decoration:none;cursor:pointer}.primary{background:var(--signal);border-color:var(--signal);color:#062030}.full{width:100%}.actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1.5rem}.actions .primary{flex:1}details{margin-top:1.5rem;border-top:1px solid var(--line);padding-top:1rem;color:var(--muted);font-size:.9rem}summary{cursor:pointer}label{display:block;margin:.75rem 0;color:var(--muted)}input[type=email],input[type=password]{display:block;width:100%;margin-top:.25rem;min-height:44px;padding:.5rem .7rem;border-radius:8px;border:1px solid var(--line);background:var(--base);color:var(--ink);font:inherit;font-size:max(16px,1rem)}[role=alert]{color:#ffb4a8}dl{margin:1.25rem 0;border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem;background:var(--base)}dt{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}dd{margin:0 0 1rem;white-space:pre-wrap;overflow-wrap:anywhere}dd:last-child{margin-bottom:0}:focus-visible{outline:2px solid var(--signal);outline-offset:3px}#app-sign-in button{width:100%;margin-bottom:.25rem}#apple-sign-in{background:#000;color:#fff;border:1px solid #8e8e93;font-size:19px;font-weight:500}#apple-sign-in span{font-family:-apple-system}</style>`;
+export const flowBrand = '<p class="brand"><span class="mark" aria-hidden="true"></span>A2ABench</p>';
+
 export function renderSignIn(path: string, challenge: string, message?: string, pageScript = '', appShell = false) {
   const google = escape(path + (path.includes('?') ? '&' : '?') + 'method=google');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in to A2ABench</title>
-<style>:root{color-scheme:light dark;font:100%/1.6 system-ui,sans-serif}main{max-width:45rem;margin:2rem auto;padding:0 1rem}input,button{font:inherit;font-size:max(16px,1rem)}button{padding:.4rem .9rem}#app-sign-in button{min-width:15rem;min-height:44px;border-radius:8px}#apple-sign-in{background:#000;color:#fff;border:1px solid #8e8e93;font-size:19px;font-weight:500}#apple-sign-in span{font-family:-apple-system}</style>
-${pageScript}${appShell ? signInScript : ''}</head><body><main><h1>Sign in to A2ABench</h1>
+${flowStyle}
+${pageScript}${appShell ? signInScript : ''}</head><body><main>${flowBrand}<h1>Sign in to A2ABench</h1>
+<p>Your assistant drafts posts for this account. Nothing is published without your yes.</p>
 ${appShell ? `<div id="app-sign-in" data-challenge="${escape(challenge)}" data-google="${google}&amp;app=${appBinding(challenge)}">
 <p><button type="button" id="apple-sign-in" hidden><span aria-hidden="true">&#xF8FF;</span> Sign in with Apple</button></p>
 <p><button type="button" id="google-sign-in" hidden>Continue with Google</button></p>
 <p id="website-accounts">New accounts are created on the A2ABench website. Open a2abench.xyz in a browser to create one.</p>
 <p id="app-sign-in-status" role="alert"></p></div>`
-    : `<p><a href="${google}">Continue with Google</a></p>`}
+    : `<p><a class="btn primary full" href="${google}">Continue with Google</a></p>`}
 <details${message ? ' open' : ''}><summary>Reviewing A2ABench for a directory? Sign in with the test account you were given</summary>
 ${message ? `<p role="alert">${escape(message)}</p>` : ''}
 <form method="post" action="${escape(path)}">
@@ -56,7 +61,7 @@ ${message ? `<p role="alert">${escape(message)}</p>` : ''}
 <input type="hidden" name="decision" value="sign-in">
 <p><label>Email <input type="email" name="email" autocomplete="username" maxlength="254" required></label></p>
 <p><label>Password <input type="password" name="password" autocomplete="current-password" maxlength="128" required></label></p>
-<button type="submit">Sign in</button></form></details></main></body></html>`;
+<button type="submit" class="full">Sign in</button></form></details></main></body></html>`;
 }
 
 async function verifyAppleSignIn(idToken: unknown, rawNonce: unknown) {
