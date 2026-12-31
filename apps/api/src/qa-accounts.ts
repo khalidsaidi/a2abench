@@ -84,6 +84,7 @@ export function createQaAccounts(db: Firestore, namespace: string, appleTokens: 
       }
       await Promise.all([
         deleteMatching(drafts.where('ownerId', '==', ownerId)),
+        deleteMatching(db.collection(`${namespace}_agent_keys`).where('ownerId', '==', ownerId)),
         deleteMatching(subscriptions.where('ownerId', '==', ownerId)),
         deleteMatching(reports.where('reporterId', '==', ownerId)),
         deleteMatching(reports.where('affectedId', '==', ownerId)),

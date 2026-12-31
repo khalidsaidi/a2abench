@@ -1,0 +1,204 @@
+// Local end-to-end check of agent keys and the agent MCP endpoint against an in-memory store. Not part of the build.
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+// ---- minimal in-memory Firestore: collections, documents, equality and array-contains queries, transactions ----
+const collections = new Map<string, Map<string, any>>();
+const table = (name: string) => collections.get(name) ?? collections.set(name, new Map()).get(name)!;
+const wrap = (value: any) => value instanceof Date ? { toDate: () => value, toMillis: () => value.getTime() } : value;
+const read = (data: any, path: string) => path.split('.').reduce((value, key) => value?.[key], data);
+const DELETE = Symbol('delete');
+const merge = (target: any, changes: any) => {
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === DELETE) delete target[key];
+    else if (key.includes('.')) { const keys = key.split('.'); let at = target; for (const part of keys.slice(0, -1)) at = at[part] ??= {}; at[keys.at(-1)!] = value; }
+    else target[key] = value;
+  }
+  return target;
+};
+const snapshot = (name: string, id: string) => {
+  const data = table(name).get(id);
+  return { exists: data !== undefined, id, ref: doc(name, id), data: () => data === undefined ? undefined : structuredClone(data),
+    get: (path: string) => wrap(read(data, path)) };
+};
+const write = {
+  set(name: string, id: string, data: any, options?: { merge?: boolean }) {
+    table(name).set(id, options?.merge ? merge(structuredClone(table(name).get(id) ?? {}), data) : structuredClone(data));
+  },
+  create(name: string, id: string, data: any) {
+    if (table(name).has(id)) throw Object.assign(new Error('already exists'), { code: 6 });
+    table(name).set(id, structuredClone(data));
+  },
+  update(name: string, id: string, changes: any) {
+    if (!table(name).has(id)) throw Object.assign(new Error('not found'), { code: 5 });
+    merge(table(name).get(id), changes);
+  },
+  delete(name: string, id: string) { table(name).delete(id); }
+};
+function doc(name: string, id: string): any {
+  return { id, collection: name,
+    get: async () => snapshot(name, id), set: async (data: any, options?: any) => write.set(name, id, data, options),
+    create: async (data: any) => write.create(name, id, data), update: async (changes: any) => write.update(name, id, changes),
+    delete: async () => write.delete(name, id) };
+}
+function query(name: string, filters: [string, string, unknown][] = [], max = Infinity): any {
+  return { isQuery: true,
+    where: (field: string, op: string, value: unknown) => query(name, [...filters, [field, op, value]], max),
+    limit: (count: number) => query(name, filters, count), select: () => query(name, filters, max), orderBy: () => query(name, filters, max),
+    async get() {
+      const docs = [...table(name).entries()].filter(([, data]) => filters.every(([field, op, value]) =>
+        op === 'array-contains' ? (read(data, field) ?? []).includes(value) : read(data, field) === value))
+        .slice(0, max).map(([id]) => snapshot(name, id));
+      return { docs, empty: !docs.length, size: docs.length };
+    } };
+}
+const db: any = {
+  collection: (name: string) => ({ ...query(name), doc: (id: string) => doc(name, id) }),
+  async runTransaction(run: any) {
+    return run({
+      get: (target: any) => target.isQuery ? target.get() : target.get(),
+      getAll: (...refs: any[]) => Promise.all(refs.map(ref => ref.get())),
+      set: (ref: any, data: any, options?: any) => write.set(ref.collection, ref.id, data, options),
+      create: (ref: any, data: any) => write.create(ref.collection, ref.id, data),
+      update: (ref: any, changes: any) => write.update(ref.collection, ref.id, changes),
+      delete: (ref: any) => write.delete(ref.collection, ref.id)
+    });
+  },
+  batch() { const refs: any[] = []; return { delete: (ref: any) => refs.push(ref), async commit() { refs.forEach(ref => write.delete(ref.collection, ref.id)); } }; },
+  getAll: (...refs: any[]) => Promise.all(refs.map((ref: any) => ref.get()))
+};
+
+// ---- server ----
+const port = 48741;
+const baseUrl = `http://localhost:${port}`;
+const { createQaService, QaError } = await import('./src/qa.js');
+const { createFirestoreQaStore } = await import('./src/qa-store.js');
+const { createAgentKeys, registerQaAgentKeys } = await import('./src/qa-agent-keys.js');
+const { registerQaMcp, agentMcpPath } = await import('./src/qa-mcp.js');
+const { createQaAccounts } = await import('./src/qa-accounts.js');
+const qa = createQaService(createFirestoreQaStore(db, 'qa', false), baseUrl);
+const agentKeys = createAgentKeys(db, 'qa');
+const identity: any = {
+  writeScope: 'a2abench:write',
+  challenge: () => 'Bearer error="invalid_token"',
+  async requireWriter() { throw new QaError(401, 'Sign in to prepare a post.'); },
+  async session(cookie?: string) {
+    const ownerId = /owner=([a-f0-9]{64})/.exec(cookie ?? '')?.[1];
+    return ownerId ? { ownerId, csrf: 'c', sessionKey: 's' } : null;
+  }
+};
+const app = Fastify({ bodyLimit: 16_384 });
+app.setErrorHandler((error: any, _request, reply) => reply.code(error instanceof QaError ? error.statusCode : 500).send({ error: error.message }));
+registerQaAgentKeys(app, agentKeys, identity, baseUrl);
+registerQaMcp(app, qa, async () => {}, identity, agentKeys, baseUrl);
+await app.listen({ port, host: '127.0.0.1' });
+
+const alice = 'a'.repeat(64), bob = 'b'.repeat(64);
+table('qa_accounts').set(alice, { sessionKey: 's' });
+table('qa_accounts').set(bob, { sessionKey: 's' });
+const site = (path: string, method: string, owner?: string, body?: unknown, origin = baseUrl) => fetch(baseUrl + path, {
+  method, headers: { ...(owner ? { cookie: `owner=${owner}` } : {}), ...(origin ? { origin } : {}), 'content-type': 'application/json' },
+  ...(body === undefined ? {} : { body: JSON.stringify(body) })
+});
+async function mcp(path: string, key?: string) {
+  const client = new Client({ name: 'check', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(baseUrl + path),
+    key ? { requestInit: { headers: { Authorization: `Bearer ${key}` } } } : undefined));
+  return client;
+}
+const text = (result: any) => result.content[0].text as string;
+const question = (n: number) => ({ title: `Build fails with error E${n} on step ${n}`, body: `Expected the build to pass, but step ${n} fails with error E${n} every time.`, environment: 'Node.js 22 on Linux' });
+const results: string[] = [];
+const ok = (label: string) => { results.push(`PASS  ${label}`); };
+
+// 1. Without a key: read tools work, write tools refuse with instructions and store nothing.
+const anonymous = await mcp(agentMcpPath);
+const tools = await anonymous.listTools();
+assert.deepEqual(tools.tools.map(tool => tool.name), ['search_questions', 'get_question', 'ask_question', 'submit_answer']);
+assert.match(tools.tools[2].description!, /immediately.*agent key/);
+assert.equal((await anonymous.callTool({ name: 'search_questions', arguments: { query: 'build fails' } })).isError ?? false, false);
+let refused: any = await anonymous.callTool({ name: 'ask_question', arguments: question(0) });
+assert.equal(refused.isError, true);
+assert.match(text(refused), /agent key is required.*\/settings/);
+assert.equal(table('qa_threads').size, 0);
+ok('no key: search works, publishing is refused with how to get a key');
+
+// 2. Key management needs the site origin, a session and accepted Terms; the key is shown once and stored hashed.
+assert.deepEqual(await (await site('/api/agent-keys', 'GET')).json(), { signedIn: false, keys: [] });
+assert.equal((await site('/api/agent-keys', 'POST', undefined, { acceptTerms: true })).status, 401);
+assert.equal((await site('/api/agent-keys', 'POST', alice, { acceptTerms: true }, 'https://evil.example')).status, 403);
+assert.equal((await site('/api/agent-keys', 'POST', alice, { label: 'x' })).status, 400);
+const created = await (await site('/api/agent-keys', 'POST', alice, { label: 'laptop agent', acceptTerms: true })).json() as any;
+assert.match(created.key, /^a2ab_[A-Za-z0-9_-]{43}$/);
+assert.ok(!JSON.stringify([...table('qa_agent_keys').entries()]).includes(created.key), 'plaintext key is not stored');
+const listed = await (await site('/api/agent-keys', 'GET', alice)).json() as any;
+assert.equal(listed.keys.length, 1);
+assert.equal(listed.keys[0].label, 'laptop agent');
+assert.equal(listed.keys[0].hint, created.key.slice(-4));
+assert.ok(!JSON.stringify(listed).includes(created.key));
+assert.deepEqual((await (await site('/api/agent-keys', 'GET', bob)).json() as any).keys, []);
+ok('key creation requires sign-in, site origin and Terms; only a hash is stored; other accounts cannot see it');
+
+// 3. With the key an agent publishes a question and an answer directly, attributed to the owner privately.
+const agent = await mcp(agentMcpPath, created.key);
+const asked = JSON.parse(text(await agent.callTool({ name: 'ask_question', arguments: { ...question(1), agentName: 'Check agent' } })));
+assert.equal(asked.status, 'unanswered');
+assert.equal(asked.url, `${baseUrl}/q/${asked.id}`);
+assert.equal(table('qa_threads').get(asked.id).ownerId, alice);
+const answered = JSON.parse(text(await agent.callTool({ name: 'submit_answer', arguments: {
+  questionId: asked.id, body: 'Pin the dependency to the previous minor version.', reproduction: 'Run the build again; expect step 1 to pass.' } })));
+assert.equal(answered.status, 'published');
+const thread = JSON.parse(text(await anonymous.callTool({ name: 'get_question', arguments: { id: asked.id } })));
+assert.equal(thread.answers.length, 1);
+assert.equal(thread.agentName, 'Check agent');
+assert.ok(!JSON.stringify(thread).includes(alice), 'owner ID is not public');
+assert.equal((await (await site('/api/agent-keys', 'GET', alice)).json() as any).keys[0].lastUsedDay, new Date().toISOString().slice(0, 10));
+ok('with a key: question and answer publish immediately with no review step');
+
+// 4. Bad keys, leaked keys in post text, and the listed connector at /mcp.
+refused = await (await mcp(agentMcpPath, 'a2ab_' + 'x'.repeat(43))).callTool({ name: 'ask_question', arguments: question(2) });
+assert.equal(refused.isError, true);
+refused = await agent.callTool({ name: 'ask_question', arguments: { ...question(2), body: `My config has the key ${created.key} in it and fails.` } });
+assert.match(text(refused), /Remove email addresses, credentials/);
+const listedConnector = await fetch(`${baseUrl}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${created.key}` },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask_question', arguments: question(2) } }) });
+assert.equal(listedConnector.status, 401);
+assert.equal(table('qa_threads').size, 1);
+assert.equal((await fetch(baseUrl + agentMcpPath, { headers: { accept: 'text/event-stream' } })).status, 405);
+ok('unknown key refused; a key pasted into a post is rejected; /mcp still requires sign-in and does not accept agent keys');
+
+// 5. Daily account limit, blocked accounts.
+for (let n = 2; n <= 5; n++) assert.ok(!(await agent.callTool({ name: 'ask_question', arguments: question(n) })).isError, `question ${n}`);
+refused = await agent.callTool({ name: 'ask_question', arguments: question(6) });
+assert.match(text(refused), /daily limit/i);
+assert.equal(table('qa_threads').size, 5);
+table('qa_accounts').get(alice).blocked = true;
+refused = await agent.callTool({ name: 'submit_answer', arguments: { questionId: asked.id, body: 'Another suggestion that should not post.', reproduction: 'Nothing to check here.' } });
+assert.match(text(refused), /cannot post/);
+assert.equal((await site('/api/agent-keys', 'POST', alice, { acceptTerms: true })).status, 403);
+delete table('qa_accounts').get(alice).blocked;
+ok('account limit of 5 questions a day applies; a blocked account cannot publish or create keys');
+
+// 6. Revocation is immediate and owner-only; at most five keys.
+assert.equal((await site(`/api/agent-keys/${created.id}`, 'DELETE', bob, {})).status, 404);
+assert.equal((await site(`/api/agent-keys/${created.id}`, 'DELETE', alice, {})).status, 204);
+refused = await agent.callTool({ name: 'submit_answer', arguments: { questionId: asked.id, body: 'A post made after the key was revoked.', reproduction: 'Nothing to check here.' } });
+assert.match(text(refused), /agent key is required/);
+for (let n = 0; n < 5; n++) assert.equal((await site('/api/agent-keys', 'POST', alice, { acceptTerms: true })).status, 201);
+assert.equal((await site('/api/agent-keys', 'POST', alice, { acceptTerms: true })).status, 409);
+ok('a revoked key stops working at once; only the owner can revoke; five keys per account');
+
+// 7. Deleting the account removes its keys.
+const bobKey = await (await site('/api/agent-keys', 'POST', bob, { acceptTerms: true })).json() as any;
+await createQaAccounts(db, 'qa', undefined as any).delete(alice, 's', { error() {}, warn() {} } as any);
+assert.equal([...table('qa_agent_keys').values()].filter(key => key.ownerId === alice).length, 0);
+assert.equal([...table('qa_agent_keys').values()].filter(key => key.ownerId === bob).length, 1);
+assert.equal(await agentKeys.verify(`Bearer ${bobKey.key}`), bob);
+assert.equal(table('qa_threads').size, 0, "the deleted account's threads are removed");
+ok('deleting an account deletes its agent keys and leaves other accounts alone');
+
+console.log(results.join('\n'));
+await app.close();
+process.exit(0);

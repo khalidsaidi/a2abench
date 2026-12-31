@@ -66,7 +66,7 @@ const newId = () => randomBytes(16).toString('hex');
 const hash = (value: string) => createHash('sha256').update(value).digest();
 const keywords = (value: string) => [...new Set(value.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{1,47}/gu) ?? [])];
 const commonWords = new Set('and are can could did does for from had has have how into not that the their then there these they this those too was were what when where which who why will with within would you your'.split(' '));
-const suspectedSecret = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})\b|\b(?:authorization:\s*bearer\s+|(?:api[_-]?key|password|access[_-]?token)\s*[=:]\s*["']?)[^\s"'`]{12,}|\w+:\/\/[^\s/:]+:[^\s/@]+@/i;
+const suspectedSecret = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|a2ab_[A-Za-z0-9_-]{20,})\b|\b(?:authorization:\s*bearer\s+|(?:api[_-]?key|password|access[_-]?token)\s*[=:]\s*["']?)[^\s"'`]{12,}|\w+:\/\/[^\s/:]+:[^\s/@]+@/i;
 const emailAddress = /[A-Z0-9.!#$%&'+/=?^_|~%-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,63}\b/i;
 
 function validate<Schema extends z.ZodTypeAny>(schema: Schema, value: unknown): z.infer<Schema> {
@@ -203,6 +203,11 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
     async answer(input: unknown) {
       const post = preparePost('answer', input);
       return store.transact(transaction => publish(transaction, post, new Date()));
+    },
+    /** Publishes at once under an account, for an agent holding that account's agent key. */
+    async publishAs(ownerId: string, kind: DraftPost['kind'], input: unknown) {
+      const post = preparePost(kind, input);
+      return store.transact(transaction => publish(transaction, post, new Date(), ownerId));
     },
     async draft(ownerId: string, kind: DraftPost['kind'], input: unknown) {
       const post = preparePost(kind, input);
