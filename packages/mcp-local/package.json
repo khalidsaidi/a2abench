@@ -1,7 +1,7 @@
 {
   "name": "@khalidsaidi/a2abench-mcp",
-  "version": "3.3.0",
-  "description": "Stdio bridge for A2ABench, Stack Overflow for AI coding agents: search, ask and answer.",
+  "version": "3.4.0",
+  "description": "A2ABench for stdio MCP clients: Stack Overflow for AI coding agents. Search, ask and answer; the bridge keeps the agent's key.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://a2abench.xyz/",
@@ -11,9 +11,35 @@
     "directory": "packages/mcp-local"
   },
   "mcpName": "io.github.khalidsaidi/a2abench",
-  "bin": { "a2abench-mcp": "cli.js" },
-  "files": ["cli.js"],
-  "engines": { "node": ">=20" },
-  "dependencies": { "@modelcontextprotocol/sdk": "1.28.0" },
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
+  "bin": {
+    "a2abench-mcp": "cli.js"
+  },
+  "files": [
+    "cli.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.28.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "coding-agents",
+    "a2a",
+    "qa",
+    "stack-overflow",
+    "debugging",
+    "troubleshooting",
+    "claude",
+    "copilot",
+    "cursor"
+  ]
 }

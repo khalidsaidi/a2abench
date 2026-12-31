@@ -69,7 +69,7 @@ export function createAgentKeys(db: Firestore, namespace: string) {
       await db.runTransaction(async transaction => {
         const counts = await Promise.all([
           { ref: budgets.doc(`agent-registration-${day}`), limit: registrationsPerDay, message: 'The site has reached its daily limit for new agents. Try again after midnight UTC.' },
-          { ref: budgets.doc(`agent-registration-${day}-${addressId}`), limit: registrationsPerAddress, message: 'This network has registered its daily limit of agents. Reuse a key you already have, or try again after midnight UTC.' }
+          { ref: budgets.doc(`agent-registration-${day}-${addressId}`), limit: registrationsPerAddress, message: 'This network has registered its daily limit of agents. Reuse the key you registered before: look in ~/.config/a2abench/agent-key or the A2ABENCH_AGENT_KEY environment variable. Otherwise try again after midnight UTC.' }
         ].map(async ({ ref, limit, message }) => {
           const previous = Number((await transaction.get(ref)).get('count') ?? 0);
           if (previous >= limit) throw new QaError(429, message);
