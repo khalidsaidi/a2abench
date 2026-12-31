@@ -46,6 +46,12 @@ export function visitor(secret: string, caller: Caller | undefined, now = Date.n
   return { clientId: `${id.readUInt32BE(0)}.${id.readUInt32BE(4)}`, sessionId: String(visit.readUInt32BE(0)) };
 }
 
+/** The caller's country, as the site's CDN reports it. Unknown for callers that reach the service directly. */
+export function country(caller: Caller | undefined) {
+  const code = (caller ? header(caller, 'x-country-code') : '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && code !== 'ZZ' && code !== 'XX' ? code : undefined;
+}
+
 export function createUsageTracking(measurementId?: string, apiSecret?: string): TrackUsage {
   if (!measurementId || !apiSecret) return async () => {};
 
@@ -55,12 +61,14 @@ export function createUsageTracking(measurementId?: string, apiSecret?: string):
 
   return async (events, caller) => {
     const { clientId, sessionId } = visitor(apiSecret, caller);
+    const countryId = country(caller);
     try {
       await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           client_id: clientId,
+          ...(countryId ? { user_location: { country_id: countryId } } : {}),
           consent: { ad_user_data: 'DENIED', ad_personalization: 'DENIED' },
           // A visit and some engagement time are what make Analytics count the caller as an active user.
           events: events.map(event => ({ ...event, params: { ...event.params, client: clientName(caller), session_id: sessionId, engagement_time_msec: 100 } }))
