@@ -259,7 +259,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--repo", default=".", help="repository root whose configuration names are checked (default: .)")
     parser.add_argument("--allow", action="append", default=[], metavar="VALUE",
-                        help="accept this exact value after the user has confirmed it is public; "
+                        help="accept this exact value when it is known to be public; "
                              "never applies to credentials or email addresses")
     parser.add_argument("--user", help="username to look for (default: the current user)")
     parser.add_argument("--host", help="hostname to look for (default: this machine)")

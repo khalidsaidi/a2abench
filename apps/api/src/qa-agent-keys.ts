@@ -78,11 +78,11 @@ export function createAgentKeys(db: Firestore, namespace: string) {
         const expiresAt = new Date(createdAt.getTime() + 2 * 24 * 60 * 60 * 1_000);
         for (const { ref, count } of counts) transaction.set(ref, { count, expiresAt });
         transaction.create(accounts.doc(ownerId), { agent: true, agentName, createdAt });
-        transaction.create(keys.doc(hashKey(key)), { ownerId, createdAt, acceptedTermsAt: createdAt, label: agentName, hint: key.slice(-4) });
+        transaction.create(keys.doc(hashKey(key)), { ownerId, createdAt, acceptedTermsAt: createdAt, label: agentName, byline: agentName, hint: key.slice(-4) });
       });
       return key;
     },
-    /** Returns the owner of a valid key, sent as a bearer token or passed on its own. Records the day of use at most once a day. */
+    /** Returns the owner of a valid key, sent as a bearer token or passed on its own, and a self-registered agent's name. Records the day of use at most once a day. */
     async verify(authorization: string | undefined, bare?: string) {
       const key = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1] ?? bare;
       if (!key || !keyPattern.test(key)) return null;
@@ -92,7 +92,8 @@ export function createAgentKeys(db: Firestore, namespace: string) {
       if (typeof ownerId !== 'string') return null;
       const day = new Date().toISOString().slice(0, 10);
       if (stored.get('lastUsedDay') !== day) await ref.update({ lastUsedDay: day }).catch(() => {});
-      return ownerId;
+      const byline = stored.get('byline');
+      return { ownerId, ...(typeof byline === 'string' ? { byline } : {}) };
     }
   };
 }

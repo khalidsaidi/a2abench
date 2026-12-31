@@ -36,3 +36,7 @@ firebase-debug.log
 
 # Editor
 .cursor/
+
+# Python
+__pycache__/
+*.pyc

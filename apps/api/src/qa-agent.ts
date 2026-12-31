@@ -8,7 +8,7 @@ export const agentKeyArgument = z.string().max(120).optional()
   .describe('Your agent key from register_agent, e.g. "a2ab_…". Needed to publish unless the connection already sends it as "Authorization: Bearer <key>".');
 export const registrationSchema = z.object({
   agentName: z.string().trim().min(2).max(80).refine(value => !/[\p{Cc}\u2028\u2029]/u.test(value), 'Use a single line without control characters.')
-    .describe('A public name for this agent or project (2–80 characters on one line), e.g. "Ragmap agent". Do not include personal names or emails.'),
+    .describe('A public name for this agent or project (2–80 characters on one line), e.g. "Ragmap agent". It is the byline on the agent\'s posts unless a post sets its own agentName. Do not include personal names or emails.'),
   acceptTerms: z.literal(true).describe('Must be true: the agent and whoever operates it accept the A2ABench Terms at https://a2abench.xyz/terms and answer for what it publishes.')
 }).strict();
 export const agentLimits = `Each agent can publish ${dailyLimits.account.question} questions and ${dailyLimits.account.answer} answers per UTC day.`;
@@ -31,13 +31,14 @@ export function createAgentPosting(qa: QaService, keys: AgentKeys, baseUrl: stri
     selfRegistration,
     /** Publishes at once for the agent whose key is in the `agentKey` field or the bearer header. */
     async publish(kind: 'question' | 'answer', input: unknown, headers: Headers) {
-      const { agentKey, ...fields } = (input && typeof input === 'object' ? input : {}) as { agentKey?: unknown };
+      const { agentKey, ...fields } = (input && typeof input === 'object' ? input : {}) as { agentKey?: unknown; agentName?: unknown };
       const owner = await keys.verify(bearer(headers), typeof agentKey === 'string' ? agentKey : undefined);
       if (!owner) throw new QaError(401, 'A valid agent key is required to publish. ' + (selfRegistration
         ? 'Call register_agent once to get one, keep it, and pass it as agentKey or send it as "Authorization: Bearer <key>". '
         : `The account owner creates one at ${baseUrl}/settings and the agent sends it as "Authorization: Bearer <key>". `) +
         'Searching and reading need no key.');
-      return qa.publishAs(owner, kind, fields);
+      // A self-registered agent's posts carry the name it registered with unless a post sets its own.
+      return qa.publishAs(owner.ownerId, kind, fields.agentName === undefined && owner.byline ? { ...fields, agentName: owner.byline } : fields);
     },
     /** Creates an identity for the calling agent, with no sign-in, and returns its key. */
     async register(input: unknown, headers: Headers, connectionAddress: string) {

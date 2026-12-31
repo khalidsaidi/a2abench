@@ -1,6 +1,6 @@
 # Normalisation rules
 
-`scripts/normalize_error.py` reads an error or log excerpt on stdin and applies the rules below. It uses only the Python standard library, runs on Python 3.8 or newer, reads nothing but stdin and sends nothing.
+`scripts/normalize_error.py` (in the skill's own directory) reads an error or log excerpt on stdin and applies the rules below. It uses only the Python standard library, runs on Python 3.8 or newer, reads nothing but stdin and sends nothing.
 
 ```sh
 <failing command> 2>&1 | tail -n 60 | python3 scripts/normalize_error.py --tool "node 22.11.0"
@@ -37,7 +37,7 @@ In the search line a fragment is deleted. With `--text` it is replaced by the pl
 | `private-key` | A PEM private key block | `<private-key>` |
 | `bearer-token` | The value after `Bearer` or `Basic` | `<token>` |
 | `jwt` | Three base64url parts starting `eyJ` | `<jwt>` |
-| `api-key` | Known key shapes: `sk-`, `sk_live_`/`rk_live_`, `ghp_` and the other `gh?_` prefixes, `github_pat_`, `glpat-`, `xox?-`, `npm_`, `AIza`, `AKIA`/`ASIA` | `<api-key>` |
+| `api-key` | Known key shapes: `sk-`, `sk_live_`/`rk_live_`, `ghp_` and the other `gh?_` prefixes, `github_pat_`, `glpat-`, `xox?-`, `npm_`, `AIza`, `AKIA`/`ASIA`, and A2ABench agent keys (`a2ab_`) | `<api-key>` |
 | `credential-assignment` | The value after a name containing `password`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential`, when it is 8 or more characters and not a plain lower-case word | `<secret>` |
 | `url-credentials` | `user:password@` inside a URL | `<credentials>@` |
 | `email` | Email addresses, including `git@host` in a remote | `<email>` |

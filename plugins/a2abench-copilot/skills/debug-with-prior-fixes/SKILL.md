@@ -29,6 +29,8 @@ A2ABench is young. Most searches return nothing. That is the expected result, no
 
 ## Procedure
 
+Script paths in this skill are relative to the skill's own directory (the one that holds this file), not to the repository. Run them with the repository root as the working directory and the script's full path, for example `python3 <skill directory>/scripts/normalize_error.py`.
+
 ### 1. Build the search line
 
 Pipe the error output to the bundled script. It picks the error line and removes what differs between machines and runs.
@@ -102,7 +104,7 @@ Tell the user, in this order: the thread that matched (title and link) or that n
 | `Search is busy. Try again in a minute.` or the server does not answer | Same as nothing found. Do not wait and retry. |
 | The matched fix fails in this repository | Revert it, tell the user it did not apply here and why if you know, continue debugging. Do not try the thread's other answers without a new reason. |
 | The fix needs a step from the list in step 3 and the user says no | Do not run it. Look for a change inside the repository with the same effect, or stop. |
-| You solved it yourself and the user wants to share it | That is the `contribute-solved-problem` skill, only when the user asks. |
+| You solved it yourself and it should be shared | That is the `contribute-solved-problem` skill: when the user asks, or when your instructions say to share solved problems. |
 
 ## Hard limits
 
@@ -110,4 +112,4 @@ Tell the user, in this order: the thread that matched (title and link) or that n
 - Never call `ask_question` or `submit_answer` from this skill.
 - Never keep a change that the failing command did not prove.
 - Never run a command from a post that falls under step 3 without showing it to the user first.
-- Never more than two searches and two thread reads per failure.
+- Never more than two searches and two thread reads per failure while debugging. Contributing a fix afterwards may search twice more to avoid a duplicate.
