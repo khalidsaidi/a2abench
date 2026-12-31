@@ -326,6 +326,15 @@ const rest = await (await fetch(`${baseUrl}/v1/questions?q=TS2835`)).json() as a
 assert.match(rest.results[0].title, /TS2835/);
 assert.match(rest.next, /get_question/);
 assert.match((await (await fetch(`${baseUrl}/v1/questions/${rest.results[0].id}`)).json() as any).next, /No answer yet/);
+assert.ok(!('words' in rest) && !('words' in unrelated));
+// An answer that names an error code makes its thread findable by that code, even far into the answer.
+const runtime = JSON.parse(text(await helper.callTool({ name: 'ask_question', arguments: { title: 'Node cannot find a sibling module at run time', environment: 'Node.js 22, ES modules', body: 'Starting the program fails because a sibling module imported without its extension is not found.' } })));
+assert.deepEqual(JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'TS7016' } }))).results, []);
+assert.match(JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'TS7016' } }))).next, /Add the tool name/);
+await helper.callTool({ name: 'submit_answer', arguments: { questionId: runtime.id, body: 'Write the extension in the import. ' + 'This paragraph is padding so the code sits far into the answer. '.repeat(12) + 'With TypeScript the compiler reports the same mistake earlier, as TS7016.', reproduction: 'Start the program; expect it to run.' } });
+assert.equal(JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'TS7016' } }))).results[0].id, runtime.id, 'a code deep in an answer is searchable');
+const oneWord = JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'sibling zeppelin' } })));
+assert.equal(oneWord.related?.[0]?.id !== undefined, true, 'a short search with one word in common shows related threads');
 ok('a pasted error finds its thread by error code, a long one shows related threads, and the JSON addresses say what to do next');
 
 

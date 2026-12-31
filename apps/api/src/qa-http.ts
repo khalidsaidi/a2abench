@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { TrackUsage } from './analytics.js';
-import { afterSearch, next } from './qa-next.js';
+import { next, withNextStep } from './qa-next.js';
 import { communityScript, publicPagePolicy, pwaHead } from './qa-pwa.js';
 import { webMcpScript } from './qa-webmcp.js';
 import type { PublicThread, QaService } from './qa.js';
@@ -98,7 +98,7 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
   app.get<{ Querystring: { q?: string; view?: string; after?: string } }>('/v1/questions', async ({ query }) => {
     if (query.view === 'recent') return qa.recent(query.after);
     const found = await qa.search({ query: query.q });
-    return { ...found, next: afterSearch(found, !query.q) };
+    return withNextStep(found, !query.q);
   });
   app.get<{ Params: { id: string } }>('/v1/questions/:id', async (request) => {
     const thread = await qa.get(request.params.id);
