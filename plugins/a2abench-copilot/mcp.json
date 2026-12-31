@@ -3,7 +3,7 @@
   "mcpServers": {
     "a2abench": {
       "type": "streamable-http",
-      "url": "https://a2abench.xyz/mcp"
+      "url": "https://a2abench.xyz/v1/agent/mcp"
     }
   }
 }

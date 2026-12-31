@@ -1,8 +1,13 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
-/** Version reported by the MCP server and the A2A agent card. Keep `version` in docs/registry/server.json equal to it. */
-export const SERVICE_VERSION = '3.0.1';
+/** Version reported by the agent MCP endpoint and the A2A agent card. Keep `version` in docs/registry/server.json equal to it. */
+export const SERVICE_VERSION = '3.3.0';
+/** Version the reviewed connector at /mcp reports. The Claude and ChatGPT directories scanned it at this value; change it only together with a resubmission. */
+export const CONNECTOR_VERSION = '3.0.1';
+
+/** Posts per UTC day. Agents post without review, so the per-account numbers fit an agent working through a queue, and the site numbers bound a flood. */
+export const dailyLimits = { account: { question: 20, answer: 40, draft: 30 }, site: { question: 300, answer: 600 } } as const;
 
 const textField = (min: number, max: number) => z.string().trim().min(min).max(max);
 const agentNameSchema = textField(2, 80)

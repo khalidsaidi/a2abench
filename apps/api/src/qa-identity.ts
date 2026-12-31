@@ -195,7 +195,7 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
   const resource = `${baseUrl}/mcp`;
   const { cookie, issue, verify } = signedCookies(baseUrl, '__session');
   const browser = signIn(baseUrl, callbackPath, '__session');
-  const siteSignIn = 'site-drafts';
+  const siteSignIn = 'site';
   const loginKey = (id?: string, next?: string | null) => {
     if (id === undefined) return next && /^(?:\/(?:settings|delete-account)|\/q\/[a-f0-9]{32})$/.test(next) ? next : siteSignIn;
     if (!draftId.test(id)) throw new QaError(404, 'Draft not found.');
@@ -203,7 +203,7 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
   };
   const destinationFor = (key: string) => {
     const destination = draftId.test(key) ? `/v1/publish/${key}` : loginKey(undefined, key);
-    return destination === siteSignIn ? '/connector#webmcp' : destination;
+    return destination === siteSignIn ? '/settings' : destination;
   };
   const reviewCookie = async (login: Parameters<typeof accounts.signIn>[0]) =>
     cookie(await issue('qa-review', { sub: login.ownerId, sessionKey: await accounts.signIn(login), csrf: randomToken() }, 8 * 60 * 60), 8 * 60 * 60);
