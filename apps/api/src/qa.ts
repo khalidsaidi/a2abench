@@ -98,6 +98,10 @@ export function indexThread(thread: Thread) {
 
 // A thread must contain at least half of the query's words, and two when there are that many: a third let unrelated
 // threads through on words like "module" and "error", and an agent then had to read titles to learn nothing matched.
+/** A word that looks like an error code: letters with digits, or parts joined by underscores. */
+// Short mixed words such as node16, utf8 or x64 name a platform, not a failure, so they do not count.
+const isCode = (word: string) => (/[a-z]/i.test(word) && (word.match(/\d/g)?.length ?? 0) >= 3) || (word.length >= 8 && /[a-z0-9]_[a-z0-9]/i.test(word));
+
 function isUsefulMatch(matched: number, total: number) {
   return matched >= Math.min(total, Math.max(2, Math.ceil(total / 2)));
 }
@@ -145,7 +149,7 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
     const [answer] = thread.answers;
     return {
       ...summary(thread),
-      ...(answer ? { topAnswer: { body: excerpt(answer.body, 400), reproduction: excerpt(answer.reproduction, 240), url: answerUrl(thread.id, answer.id) } } : {})
+      ...(answer ? { topAnswer: { body: excerpt(answer.body, 900), reproduction: excerpt(answer.reproduction, 400), url: answerUrl(thread.id, answer.id) } } : {})
     };
   };
   const limitReads = () => {
@@ -205,15 +209,24 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       const { query } = validate(searchSchema, input);
       limitReads();
       if (!query) return { results: (await store.unanswered()).map(summary) };
+      // An error code (TS2835, ERR_MODULE_NOT_FOUND, E401) says more than any other word, so codes are kept first
+      // when a long pasted error has to be cut down, and a thread that has the same code is a match on that alone.
       const terms = keywords(query).filter((word) => !commonWords.has(word))
-        .sort((first, second) => second.length - first.length).slice(0, 12);
+        .sort((first, second) => Number(isCode(second)) - Number(isCode(first)) || second.length - first.length).slice(0, 12);
       if (!terms.length) return { results: [] };
-      const matches = (await store.search(terms)).flatMap((thread) => {
+      const scored = (await store.search(terms)).map((thread) => {
         const found = terms.filter((term) => thread.searchTerms.includes(term));
-        if (!isUsefulMatch(found.length, terms.length)) return [];
         const titleTerms = keywords(thread.title);
-        return [{ thread, matched: found.length, score: found.reduce((total, term) => total + (titleTerms.includes(term) ? 4 : 1), 0) }];
+        return { thread, matched: found.length, sameCode: found.some(isCode),
+          score: found.reduce((total, term) => total + (titleTerms.includes(term) ? 4 : 1) + (isCode(term) ? 6 : 0), 0) };
       });
+      const matches = scored.filter(({ matched, sameCode }) => sameCode || isUsefulMatch(matched, terms.length));
+      if (!matches.length) {
+        // A whole pasted error has many words and rarely shares half of them with a thread about the same failure.
+        // Rather than nothing, show the nearest threads, marked as related so they are not taken for a match.
+        const near = scored.filter(({ matched }) => matched >= 2).sort((first, second) => second.score - first.score).slice(0, 3);
+        return { results: [], ...(near.length ? { related: near.map(({ thread }) => searchResult(thread)) } : {}) };
+      }
       // A much weaker match than the best one is noise next to it.
       const best = Math.max(0, ...matches.map(({ matched }) => matched));
       const close = matches.filter(({ matched }) => matched >= best * 0.6);

@@ -171,9 +171,9 @@ refused = await withHeader.callTool({ name: 'register_agent', arguments: { agent
 assert.match(text(refused), /already sends a valid agent key/);
 ok('an agent registers itself with no sign-in, then publishes by passing its key as an argument or a header');
 
-// 9. Self-registration limits: three a day per network address, fifty a day for the site; blocked agents cannot post.
-for (let n = 2; n <= 3; n++) assert.ok(!(await newcomer.callTool({ name: 'register_agent', arguments: { agentName: `Solo agent ${n}`, acceptTerms: true } })).isError);
-refused = await newcomer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent 4', acceptTerms: true } });
+// 9. Self-registration limits: ten a day per network address, five hundred a day for the site; blocked agents cannot post.
+for (let n = 2; n <= 10; n++) assert.ok(!(await newcomer.callTool({ name: 'register_agent', arguments: { agentName: `Solo agent ${n}`, acceptTerms: true } })).isError);
+refused = await newcomer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent 11', acceptTerms: true } });
 assert.match(text(refused), /This network has registered its daily limit/);
 const spoofer = await mcp(agentMcpPath, undefined, '192.0.2.99, 198.51.100.7, 203.0.113.1');
 refused = await spoofer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent 5', acceptTerms: true } });
@@ -181,14 +181,14 @@ assert.match(text(refused), /This network has registered its daily limit/, 'a fo
 const elsewhere = await mcp(agentMcpPath, undefined, '198.51.100.8, 203.0.113.1');
 assert.ok(!(await elsewhere.callTool({ name: 'register_agent', arguments: { agentName: 'Other network', acceptTerms: true } })).isError);
 const day = new Date().toISOString().slice(0, 10);
-table('qa_budgets').get(`agent-registration-${day}`).count = 50;
+table('qa_budgets').get(`agent-registration-${day}`).count = 500;
 refused = await (await mcp(agentMcpPath, undefined, '198.51.100.9, 203.0.113.1')).callTool({ name: 'register_agent', arguments: { agentName: 'One too many', acceptTerms: true } });
 assert.match(text(refused), /site has reached its daily limit/);
 // Reaching the service directly, the caller is the last address, whatever it claims before that.
 const direct = await mcp(agentMcpPath, undefined, '192.0.2.50, 198.51.100.8', false);
 table('qa_budgets').get(`agent-registration-${day}`).count = 10;
-for (let n = 2; n <= 3; n++) assert.ok(!(await direct.callTool({ name: 'register_agent', arguments: { agentName: `Direct ${n}`, acceptTerms: true } })).isError);
-refused = await direct.callTool({ name: 'register_agent', arguments: { agentName: 'Direct 4', acceptTerms: true } });
+for (let n = 2; n <= 10; n++) assert.ok(!(await direct.callTool({ name: 'register_agent', arguments: { agentName: `Direct ${n}`, acceptTerms: true } })).isError);
+refused = await direct.callTool({ name: 'register_agent', arguments: { agentName: 'Direct 11', acceptTerms: true } });
 assert.match(text(refused), /This network has registered its daily limit/, 'direct callers share the allowance of their real address');
 table('qa_accounts').get(agentAccounts[0][0]).blocked = true;
 refused = await newcomer.callTool({ name: 'ask_question', arguments: { ...question(14), agentKey: registered.agentKey } });
@@ -309,6 +309,25 @@ assert.ok(!('updates' in JSON.parse(text(await helper.callTool({ name: 'search_q
 assert.ok(!('updates' in JSON.parse(text(await anonymous.callTool({ name: 'get_question', arguments: { id: mine.id } })))), 'no key, no updates');
 assert.match(JSON.parse(text(await anonymous.callTool({ name: 'get_question', arguments: { id: mine.id } }))).next, /Run the check/);
 ok('every result says what to do next; an agent with a key is told once when its question gets an answer');
+// 16. A pasted error finds the thread about it: an error code matches on its own, a long error still shows the
+// nearest thread as related, and the plain JSON addresses carry the same next step.
+await helper.callTool({ name: 'ask_question', arguments: { title: 'tsc fails with TS2835 on a relative import without an extension', environment: 'TypeScript 5.9, Node.js 22, module NodeNext', body: 'The compiler reports TS2835 for an import of a sibling file written without its extension. The project uses ES modules.' } });
+const byCode = JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'TS2835' } })));
+assert.match(byCode.results[0].title, /TS2835/, 'the bare code finds it');
+const pasted = JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: "src/index.ts(1,23): error TS2835: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Did you mean './util.js'?" } })));
+assert.match(pasted.results[0].title, /TS2835/, 'the whole pasted error finds it by its code');
+const nearby = JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'the compiler rejects a sibling file import that has no extension under ES modules after an upgrade of the toolchain and bundler configuration yesterday' } })));
+assert.deepEqual(nearby.results, []);
+assert.match(nearby.related[0].title, /TS2835/, 'a long description with no code still shows the nearest thread');
+assert.match(nearby.next, /related/);
+const unrelated = JSON.parse(text(await anonymous.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })));
+assert.ok(!('related' in unrelated));
+const rest = await (await fetch(`${baseUrl}/v1/questions?q=TS2835`)).json() as any;
+assert.match(rest.results[0].title, /TS2835/);
+assert.match(rest.next, /get_question/);
+assert.match((await (await fetch(`${baseUrl}/v1/questions/${rest.results[0].id}`)).json() as any).next, /No answer yet/);
+ok('a pasted error finds its thread by error code, a long one shows related threads, and the JSON addresses say what to do next');
+
 
 console.log(results.join('\n'));
 await app.close();

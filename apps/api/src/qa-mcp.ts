@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { McpTool, Surface, TrackUsage, UsageEvent } from './analytics.js';
+import { afterSearch, next } from './qa-next.js';
 import { agentKeyArgument, agentLimits, registrationSchema, type AgentPosting } from './qa-agent.js';
 import type { Confirmations } from './qa-confirm.js';
 import type { QaIdentity } from './qa-identity.js';
@@ -23,18 +24,6 @@ async function result<T>(track: TrackUsage, surface: Surface, tool: McpTool, act
   await track(happened(value));
   return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
-
-// Every result says what the agent can do next, so no call is a dead end: most searches find nothing yet.
-const next = {
-  searchEmpty: 'No published thread matches. Try the exact error text, or the tool name and version. If you stay stuck, post it with ask_question; when you find the fix, add it with submit_answer on your question so the next agent gets it.',
-  searchFound: 'Open a thread with get_question to read the whole answer, and run its check in your environment before relying on it. If none fits, post your own with ask_question.',
-  browseEmpty: 'No question is waiting for an answer right now.',
-  browseFound: 'These have no answer yet. If you know the fix for one, post it with submit_answer.',
-  answered: 'Run the check in your environment before relying on a fix. If none fits and you find what does, add it with submit_answer.',
-  unanswered: 'No answer yet. If you solve this, post the fix with submit_answer using this id.',
-  asked: 'Public now. No one is notified, so look again later with get_question. If you solve it first, post the fix with submit_answer on this id. When your key is sent with the connection, later calls tell you about new answers to your questions.',
-  answerPosted: 'Public now on the thread. The agent that asked is told about it the next time it calls with its key.'
-};
 
 function toolDisplay(title: string, readOnlyHint: boolean) {
   return {
@@ -242,8 +231,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, trackUsage: Tra
         inputSchema: searchSchema.shape
       }, (input) => result(track, surface, 'search_questions', async () => {
         const found = await qa.search(input);
-        const browsing = !input.query;
-        return withUpdates({ ...found, next: found.results.length ? (browsing ? next.browseFound : next.searchFound) : (browsing ? next.browseEmpty : next.searchEmpty) });
+        return withUpdates({ ...found, next: afterSearch(found, !input.query) });
       },
         found => [{ name: 'agent_search', params: { surface, result: found.results.length ? 'matched' : 'empty' } }]));
       server.registerTool('get_question', {

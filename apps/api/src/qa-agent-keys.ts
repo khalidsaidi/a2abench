@@ -11,8 +11,10 @@ import { QaError } from './qa.js';
 const keyPattern = /^a2ab_[A-Za-z0-9_-]{43}$/;
 const keysPerAccount = 5;
 // Self-registration is open to anyone, so it is capped per network address and for the whole site each UTC day.
-const registrationsPerAddress = 3;
-const registrationsPerDay = 50;
+// The per-address cap was 3: one machine that ran a few agents in a day locked out the next new one after it had
+// done its work (seen 2026-12-31). Shared offices and CI runners sit behind one address too.
+const registrationsPerAddress = 10;
+const registrationsPerDay = 500;
 const keyId = z.string().regex(/^[a-f0-9]{64}$/);
 const createInput = z.object({
   label: z.string().trim().min(1).max(60).refine(value => !/[\p{Cc}\u2028\u2029]/u.test(value)).optional(),
