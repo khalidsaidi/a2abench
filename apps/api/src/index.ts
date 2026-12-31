@@ -51,6 +51,20 @@ app.setErrorHandler((error, request, reply) => {
   return reply.code(503).send({ error: 'Q&A is unavailable.' });
 });
 app.get('/health', async () => ({ ok: true }));
+// Shows whether the path to this service passes a response through as it is written: three events, two seconds
+// apart. In-chat confirmation prompts need that. `curl -N` prints them one by one when it does.
+app.get('/v1/stream-check', (_request, reply) => {
+  reply.hijack();
+  reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' });
+  let sent = 0;
+  const send = () => {
+    reply.raw.write(`event: message\ndata: {"event":${++sent},"of":3}\n\n`);
+    if (sent === 3) reply.raw.end(); else setTimeout(send, 2000);
+  };
+  send();
+});
+// The direct connector host serves the API only. Someone who opens it in a browser is sent to the guide.
+app.get('/', async (request, reply) => request.headers.host === new URL(baseUrl).host ? reply.code(404).send({ error: 'Not found.' }) : reply.redirect(`${baseUrl}/connector`));
 if (approval) {
   const { registerQaApprovalHttp } = await import('./qa-approval-http.js');
   const { registerQaAccounts } = await import('./qa-accounts.js');
