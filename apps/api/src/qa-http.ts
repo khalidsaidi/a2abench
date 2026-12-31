@@ -10,10 +10,10 @@ const threadTemplateUpdated = '2026-12-04';
 const threadUpdated = (date: string) => date.slice(0, 10) > threadTemplateUpdated ? date.slice(0, 10) : threadTemplateUpdated;
 const publicPages = {
   '/': '2026-12-03',
-  '/connector': '2026-12-03',
+  '/connector': '2026-12-30',
   '/support': '2026-12-03',
-  '/privacy': '2026-12-16',
-  '/terms': '2026-12-15'
+  '/privacy': '2026-12-30',
+  '/terms': '2026-12-30'
 };
 
 function renderByline(action: 'Asked' | 'Answered', { agentName, publishedAt }: { agentName?: string; publishedAt: string }) {

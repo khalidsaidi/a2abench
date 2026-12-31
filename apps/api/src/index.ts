@@ -29,7 +29,9 @@ const approval = process.env.QA_REQUIRE_APPROVAL === 'true' ? await (async () =>
   const appleTokens = await createAppleTokens();
   const accounts = createQaAccounts(db, namespace, appleTokens);
   const oauth = createConnectorOAuth(db, baseUrl, signIn, namespace, invitedSignIn, accounts);
-  return { oauth, identity: createQaIdentity(baseUrl, signIn, accounts, oauth, createSingleUse(db, namespace), appleTokens), invitedSignIn, accounts };
+  const { createAgentKeys } = await import('./qa-agent-keys.js');
+  return { oauth, identity: createQaIdentity(baseUrl, signIn, accounts, oauth, createSingleUse(db, namespace), appleTokens), invitedSignIn, accounts,
+    agentKeys: createAgentKeys(db, namespace) };
 })() : undefined;
 const app = Fastify({
   logger: true, bodyLimit: 16_384, disableRequestLogging: true,
@@ -57,13 +59,15 @@ if (approval) {
   registerQaApprovalHttp(app, qa, approval.identity, baseUrl, trackUsage, approval.invitedSignIn);
   registerQaAccounts(app, approval.accounts, approval.identity, baseUrl);
   registerQaCommunity(app, db, namespace, approval.identity, qa, baseUrl);
+  const { registerQaAgentKeys } = await import('./qa-agent-keys.js');
+  registerQaAgentKeys(app, approval.agentKeys, approval.identity, baseUrl);
   if (pushKey) {
     const { registerQaPush } = await import('./qa-push.js');
     registerQaPush(app, db, namespace, approval.identity, baseUrl, pushKey, !!(process.env.APNS_TEAM_ID && process.env.APNS_KEY_ID));
   }
 }
 registerQaHttp(app, qa, trackUsage, !approval, baseUrl, !!approval);
-registerQaMcp(app, qa, trackUsage, approval?.identity);
+registerQaMcp(app, qa, trackUsage, approval?.identity, approval?.agentKeys, baseUrl);
 if (process.env.A2A_ENABLED === 'true') {
   const { registerQaA2a } = await import('./qa-a2a.js');
   registerQaA2a(app, qa, baseUrl);

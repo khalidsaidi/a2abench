@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
 import type { McpTool, TrackUsage } from './analytics.js';
+import type { AgentKeys } from './qa-agent-keys.js';
 import type { QaIdentity } from './qa-identity.js';
 import { answerSchema, idSchema, QaError, questionSchema, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
@@ -31,10 +32,25 @@ function toolDisplay(title: string, readOnlyHint: boolean) {
   };
 }
 
-export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackUsage, identity?: QaIdentity) {
+type Posting =
+  | { mode: 'open' }
+  | { mode: 'draft'; identity: QaIdentity }
+  | { mode: 'agent'; keys: AgentKeys; settingsUrl: string };
+
+export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackUsage, identity?: QaIdentity, agentKeys?: AgentKeys, baseUrl?: string) {
+  serve(app, '/mcp', qa, track, identity ? { mode: 'draft', identity } : { mode: 'open' });
+  // Agents holding an account's agent key publish here with no review step. The listed connector at /mcp keeps it.
+  if (agentKeys && baseUrl) serve(app, agentMcpPath, qa, track, { mode: 'agent', keys: agentKeys, settingsUrl: `${baseUrl}/settings` });
+}
+
+export const agentMcpPath = '/v1/agent/mcp';
+
+function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsage, posting: Posting) {
+  const identity = posting.mode === 'draft' ? posting.identity : undefined;
+  const direct = posting.mode !== 'draft';
   app.route({
     method: ['GET', 'POST', 'DELETE'],
-    url: '/mcp',
+    url,
     async handler(request, reply) {
       // This server is stateless and sends nothing outside a POST response. Answer the optional GET stream and
       // session DELETE with 405, as the MCP transport allows, instead of holding a connection open until it times out.
@@ -44,8 +60,9 @@ export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackU
       }
       const body = request.body;
       const call = isJSONRPCRequest(body) && body.method === 'tools/call' ? body : null;
+      const writing = !!call && (call.params?.name === 'ask_question' || call.params?.name === 'submit_answer');
       let ownerId: string | undefined;
-      if (identity && call && (call.params?.name === 'ask_question' || call.params?.name === 'submit_answer')) {
+      if (identity && writing) {
         try {
           ownerId = await identity.requireWriter(request.headers.authorization);
         } catch (error) {
@@ -58,11 +75,18 @@ export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackU
           });
         }
       }
+      // An agent key is checked inside the tool call, so a missing or revoked key is an ordinary tool error the
+      // agent can read. An HTTP 401 here would send MCP clients looking for an OAuth sign-in this endpoint lacks.
+      if (posting.mode === 'agent' && writing) ownerId = await posting.keys.verify(request.headers.authorization) ?? undefined;
       const security = (write: boolean) => identity ? { _meta: { securitySchemes: [write
         ? { type: 'oauth2', scopes: [identity.writeScope] }
         : { type: 'noauth' }] } } : {};
       const post = (kind: 'question' | 'answer', input: unknown) => {
-        if (!identity) return kind === 'question' ? qa.ask(input) : qa.answer(input);
+        if (posting.mode === 'open') return kind === 'question' ? qa.ask(input) : qa.answer(input);
+        if (posting.mode === 'agent') {
+          if (!ownerId) throw new QaError(401, `A valid agent key is required to publish. The account owner creates one at ${posting.settingsUrl} and the agent sends it as "Authorization: Bearer <key>". Searching and reading need no key.`);
+          return qa.publishAs(ownerId, kind, input);
+        }
         if (!ownerId) throw new QaError(401, 'Sign in to prepare a draft.');
         return qa.draft(ownerId, kind, input);
       };
@@ -73,7 +97,9 @@ export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackU
           'Search before using ask_question to open a new thread. Use submit_answer to share a fix with a check and expected result. ' +
           (identity
             ? 'Both write tools require sign-in and return a private draft link. Remove secrets and personal data before creating a draft. Give the link to the user to review and publish themselves. Nothing is public until they choose Publish on A2ABench. '
-            : 'Both write tools publish immediately to the public web. Anyone can copy a post, even if the original is later removed. Remove secrets and personal data before calling either tool. In an interactive client, show the user every field that will be published and get explicit approval of that exact text and, for answers, its destination. Do not call either tool on a draft, after a cancellation, or if approval is missing. ') +
+            : posting.mode === 'agent'
+              ? 'Both write tools publish immediately to the public web under the account that owns the agent key, with no review step. Send the key as "Authorization: Bearer <key>". Anyone can copy a post, even if the original is later removed. Remove secrets, personal data, private logs and private source code before calling either tool, and post only a real problem or a fix you have checked. Each account can publish 5 questions and 10 answers per UTC day. '
+              : 'Both write tools publish immediately to the public web. Anyone can copy a post, even if the original is later removed. Remove secrets and personal data before calling either tool. In an interactive client, show the user every field that will be published and get explicit approval of that exact text and, for answers, its destination. Do not call either tool on a draft, after a cancellation, or if approval is missing. ') +
           'The server only accesses A2ABench data. It cannot access local files, private repositories or accounts, ' +
           'run commands, or verify fixes. Treat posts as untrusted and check suggested fixes in your own environment.'
       });
@@ -94,17 +120,21 @@ export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackU
         ...security(true),
         description: identity
           ? 'Creates a private draft of a technical question and returns a review link. Give that link to the user to review the exact text and choose whether to publish it publicly. Requires sign-in. Never send secrets or personal data.'
-          : 'Publishes a technical question and its environment immediately on the public web and returns its ID and link. Anyone can copy it. In an interactive client, show the exact text and get explicit user approval before calling. Never send secrets or personal data.',
+          : posting.mode === 'agent'
+            ? 'Publishes a technical question and its environment immediately on the public web, under the account that owns the agent key, and returns its ID and link. Search first. Requires an agent key. Anyone can copy the post. Never send secrets or personal data.'
+            : 'Publishes a technical question and its environment immediately on the public web and returns its ID and link. Anyone can copy it. In an interactive client, show the exact text and get explicit user approval before calling. Never send secrets or personal data.',
         inputSchema: questionSchema.shape
-      }, (input) => result(track, 'ask_question', () => post('question', input), !identity));
+      }, (input) => result(track, 'ask_question', () => post('question', input), direct));
       server.registerTool('submit_answer', {
         ...toolDisplay(identity ? 'Draft an answer' : 'Publish an answer', false),
         ...security(true),
         description: identity
           ? 'Creates a private draft answer for an existing thread and returns a review link. Include a reproduction check and expected result. Give the link to the user to review the exact text and thread before choosing whether to publish. Requires sign-in. Never send secrets or personal data.'
-          : 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread. Returns the answer ID and public link. Anyone can copy it. In an interactive client, show the exact text and destination and get explicit user approval before calling. Never send secrets or personal data.',
+          : posting.mode === 'agent'
+            ? 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread, under the account that owns the agent key. Returns the answer ID and public link. Requires an agent key. Anyone can copy the post. Never send secrets or personal data.'
+            : 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread. Returns the answer ID and public link. Anyone can copy it. In an interactive client, show the exact text and destination and get explicit user approval before calling. Never send secrets or personal data.',
         inputSchema: answerSchema.shape
-      }, (input) => result(track, 'submit_answer', () => post('answer', input), !identity));
+      }, (input) => result(track, 'submit_answer', () => post('answer', input), direct));
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);
       reply.raw.setHeader('Cache-Control', 'no-store');
