@@ -166,6 +166,15 @@ class SearchRules(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    def test_text_mode_masks_machine_paths_outside_home(self):
+        line = "Error [ERR_MODULE_NOT_FOUND]: Cannot find module /tmp/build-7f3a/acme-billing/lib/greet imported from ./index.js and /usr/bin/env"
+        done = self.run_script(SCRIPT, line, "--text")
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("<path>/greet", done.stdout)
+        self.assertNotIn("acme-billing", done.stdout)
+        self.assertIn("./index.js", done.stdout)
+        self.assertIn("/usr/bin/env", done.stdout)
+
     def run_script(self, script, text, *args):
         return subprocess.run(
             [sys.executable, str(script), "--user", "alice", "--host", "buildbox", *args],
