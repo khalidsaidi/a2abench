@@ -137,6 +137,10 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
       // events written over 8 seconds all arrived at 8.6 seconds), so the prompt would reach the person only after
       // the wait for their answer had ended. Reached directly, the service streams and the prompt works.
       const buffered = /\bFirebase Hosting\b/i.test(String(request.headers.via ?? ''));
+      // Which clients say they can show a prompt decides whether the direct host is worth listing; names only.
+      if (identity && isInitializeRequest(body)) {
+        request.log.info({ client: String(body.params.clientInfo?.name ?? '').slice(0, 60), elicitation: Boolean(body.params.capabilities?.elicitation), buffered }, 'mcp client connected');
+      }
       if (confirmations && !buffered && isInitializeRequest(body) && body.params.capabilities?.elicitation) {
         reply.raw.setHeader('Mcp-Session-Id', await confirmations.openSession());
       }
