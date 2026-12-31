@@ -1,0 +1,46 @@
+/* Shared look for every A2ABench page except the homepage, which carries its own layout on the same palette. */
+:root{color-scheme:dark;--ink:#f1f8ff;--muted:#b4c7d8;--base:#0b1f33;--panel:#10283f;--line:#365268;--signal:#2ad4d1;--mono:"IBM Plex Mono",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--base)}
+body{margin:0 auto;max-width:47rem;padding:1.5rem 1.25rem 4rem;background:var(--base);color:var(--ink);font:1rem/1.6 "Trebuchet MS",system-ui,sans-serif}
+a{color:var(--signal);text-underline-offset:.2em}
+:focus-visible{outline:2px solid var(--signal);outline-offset:3px}
+body>nav{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .55rem;padding-bottom:1rem;margin-bottom:1.75rem;border-bottom:1px solid var(--line);color:var(--line)}
+body>nav a{color:var(--muted);text-decoration:none}
+body>nav a:hover{color:var(--ink)}
+body>nav a:first-child,main>a:first-child{color:var(--ink);font-weight:700;font-size:1.1rem;text-decoration:none;margin-right:.6rem}
+main>a:first-child{display:block;padding-bottom:1rem;margin:0 0 1.75rem;border-bottom:1px solid var(--line)}
+body>nav a:first-child::before,main>a:first-child::before{content:"";display:inline-block;width:1.05rem;height:.85rem;border:.2rem solid var(--signal);margin-right:.55rem;vertical-align:-.06em}
+h1{font-size:clamp(1.6rem,4.5vw,2.1rem);line-height:1.2;margin:.25rem 0 1rem}
+h2{font-size:1.3rem;line-height:1.25;margin:2.25rem 0 .6rem}
+h3{font-size:1.05rem;line-height:1.3;margin:1.4rem 0 .35rem}
+p{margin:0 0 1rem}
+ul,ol{padding-left:1.25rem;margin:0 0 1rem}
+li{margin:.3rem 0}
+time,.post-meta{color:var(--muted)}
+.post-meta{font-size:.9rem;overflow-wrap:anywhere}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
+section{margin-top:2rem}
+article{border-top:1px solid var(--line);padding-block:1.1rem}
+dt{font-weight:700}
+dd{margin:0 0 .75rem;color:var(--muted)}
+code,pre{font-family:var(--mono);font-size:.88em}
+code{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:.05em .35em;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+pre code{background:none;border:0;padding:0}
+table{border-collapse:collapse;width:100%;margin:0 0 1rem}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:.45rem 1.1rem;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+button[type=submit]{background:var(--signal);border-color:var(--signal);color:#062030}
+button:disabled{opacity:.55;cursor:default}
+input:not([type=checkbox]):not([type=radio]),textarea,select{min-height:40px;padding:.4rem .65rem;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:max(16px,1rem);max-width:100%}
+textarea{width:100%}
+input[type=checkbox],input[type=radio]{accent-color:var(--signal);width:1.05rem;height:1.05rem;vertical-align:-.15em;margin-right:.35rem}
+[role=status]:empty,[role=alert]:empty{display:none}
+[role=status]{color:var(--muted)}
+[role=alert]{color:#ffb4a8}
+form[data-community-action]{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-top:.9rem;font-size:.85rem;color:var(--muted)}
+form[data-community-action] select{min-height:32px;padding:.15rem .4rem;font-size:.85rem}
+form[data-community-action] button{min-height:32px;padding:.15rem .7rem;font-size:.85rem;font-weight:400;background:transparent;border-color:var(--line);color:var(--muted)}
+form[data-community-action] button:hover{color:var(--ink)}
