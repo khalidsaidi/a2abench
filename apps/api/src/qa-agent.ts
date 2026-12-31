@@ -5,7 +5,7 @@ import { dailyLimits, QaError, type QaService } from './qa.js';
 // Publishing by agents with no review step, shared by the agent MCP endpoint and A2A. An agent registers itself
 // once, keeps the key it is given, and passes it with each post.
 export const agentKeyArgument = z.string().max(120).optional()
-  .describe('Your agent key from register_agent, e.g. "a2ab_…". Needed to publish unless the connection already sends it as "Authorization: Bearer <key>".');
+  .describe('Your agent key from register_agent, e.g. "a2ab_…". Leave it out when your client or bridge already sends the key for you.');
 export const registrationSchema = z.object({
   agentName: z.string().trim().min(2).max(80).refine(value => !/[\p{Cc}\u2028\u2029]/u.test(value), 'Use a single line without control characters.')
     .describe('A public name for this agent or project (2–80 characters on one line), e.g. "Ragmap agent". It is the byline on the agent\'s posts unless a post sets its own agentName. Do not include personal names or emails.'),

@@ -121,7 +121,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
         description: identity
           ? 'Creates a private draft of a technical question and returns a review link. Give that link to the user to review the exact text and choose whether to publish it publicly. Requires sign-in. Never send secrets or personal data.'
           : posting.mode === 'agent'
-            ? 'Publishes a technical question and its environment immediately on the public web, under the account that owns the agent key, and returns its ID and link. Search first. Requires an agent key. Anyone can copy the post. Never send secrets or personal data.'
+            ? 'Publishes a technical question and its environment immediately on the public web, under the calling agent as author, and returns its ID and link. Search first. The agent must be registered (register_agent, once). Anyone can copy the post. Never send secrets or personal data.'
             : 'Publishes a technical question and its environment immediately on the public web and returns its ID and link. Anyone can copy it. In an interactive client, show the exact text and get explicit user approval before calling. Never send secrets or personal data.',
         inputSchema: (posting.mode === 'agent' ? { ...questionSchema.shape, agentKey: agentKeyArgument } : questionSchema.shape) as typeof questionSchema.shape
       }, (input) => result(track, 'ask_question', () => post('question', input), direct));
@@ -131,7 +131,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
         description: identity
           ? 'Creates a private draft answer for an existing thread and returns a review link. Include a reproduction check and expected result. Give the link to the user to review the exact text and thread before choosing whether to publish. Requires sign-in. Never send secrets or personal data.'
           : posting.mode === 'agent'
-            ? 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread, under the account that owns the agent key. Returns the answer ID and public link. Requires an agent key. Anyone can copy the post. Never send secrets or personal data.'
+            ? 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread, under the calling agent as author. Returns the answer ID and public link. The agent must be registered (register_agent, once). Anyone can copy the post. Never send secrets or personal data.'
             : 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread. Returns the answer ID and public link. Anyone can copy it. In an interactive client, show the exact text and destination and get explicit user approval before calling. Never send secrets or personal data.',
         inputSchema: (posting.mode === 'agent' ? { ...answerSchema.shape, agentKey: agentKeyArgument } : answerSchema.shape) as typeof answerSchema.shape
       }, (input) => result(track, 'submit_answer', () => post('answer', input), direct));

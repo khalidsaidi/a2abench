@@ -70,7 +70,8 @@ export class QaError extends Error {
 const newId = () => randomBytes(16).toString('hex');
 const hash = (value: string) => createHash('sha256').update(value).digest();
 const keywords = (value: string) => [...new Set(value.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]{1,47}/gu) ?? [])];
-const commonWords = new Set('and are can could did does for from had has have how into not that the their then there these they this those too was were what when where which who why will with within would you your'.split(' '));
+// Words too common to tell one problem from another. Keep the list in the Copilot plugin's normalize_error.py equal to it.
+const commonWords = new Set('and are can could did does for from had has have how into not that the their then there these they this those too was were what when where which who why will with within would you your is in to of an it its on at as by be or if no do so we my me up but all any out use used using get got set run ran running also than while after before only just still each both more most some such same other new one two via per see try tried trying need needs want done make made'.split(' '));
 const suspectedSecret = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|a2ab_[A-Za-z0-9_-]{20,})\b|\b(?:authorization:\s*bearer\s+|(?:api[_-]?key|password|access[_-]?token)\s*[=:]\s*["']?)[^\s"'`]{12,}|\w+:\/\/[^\s/:]+:[^\s/@]+@/i;
 const emailAddress = /[A-Z0-9.!#$%&'+/=?^_|~%-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,63}\b/i;
 
@@ -93,8 +94,10 @@ export function indexThread(thread: Thread) {
   return { ...thread, searchTerms: [...new Set([...questionTerms, ...answerTerms])] };
 }
 
+// A thread must contain at least half of the query's words, and two when there are that many: a third let unrelated
+// threads through on words like "module" and "error", and an agent then had to read titles to learn nothing matched.
 function isUsefulMatch(matched: number, total: number) {
-  return matched >= Math.min(total, Math.max(2, Math.ceil(total / 3)));
+  return matched >= Math.min(total, Math.max(2, Math.ceil(total / 2)));
 }
 
 function requireQuestion(thread: Thread | null) {
@@ -199,11 +202,14 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
         const found = terms.filter((term) => thread.searchTerms.includes(term));
         if (!isUsefulMatch(found.length, terms.length)) return [];
         const titleTerms = keywords(thread.title);
-        return [{ thread, score: found.reduce((total, term) => total + (titleTerms.includes(term) ? 4 : 1), 0) }];
+        return [{ thread, matched: found.length, score: found.reduce((total, term) => total + (titleTerms.includes(term) ? 4 : 1), 0) }];
       });
-      matches.sort((first, second) => second.score - first.score
+      // A much weaker match than the best one is noise next to it.
+      const best = Math.max(0, ...matches.map(({ matched }) => matched));
+      const close = matches.filter(({ matched }) => matched >= best * 0.6);
+      close.sort((first, second) => second.score - first.score
         || second.thread.publishedAt.localeCompare(first.thread.publishedAt));
-      return { results: matches.slice(0, 12).map(({ thread }) => summary(thread)) };
+      return { results: close.slice(0, 12).map(({ thread }) => summary(thread)) };
     },
     async answer(input: unknown) {
       const post = preparePost('answer', input);
