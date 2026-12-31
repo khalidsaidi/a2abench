@@ -162,9 +162,10 @@ def mask(text, search, user=None, host=None):
                 _count(masked, "line-number")
             _count(masked, "home-path" if home else "path")
             return " "
-        if not home:
-            return match.group(0)
-        _count(masked, "home-path")
+        absolute = path.startswith("/") or re.match(r"[A-Za-z]:\\", path)
+        if not home and (not absolute or SYSTEM_PATH.match(path)):
+            return match.group(0)  # relative paths and paths that are the same on every machine stay readable
+        _count(masked, "home-path" if home else "path")
         base = re.split(r"[/\\]", path.rstrip("/\\"))[-1]
         return ("<path>/" + base if base and base != "~" else "<path>") + line
 

@@ -3,9 +3,9 @@
 `scripts/normalize_error.py` (in the skill's own directory) reads an error or log excerpt on stdin and applies the rules below. It uses only the Python standard library, runs on Python 3.8 or newer, reads nothing but stdin and sends nothing.
 
 ```sh
-<failing command> 2>&1 | tail -n 60 | python3 scripts/normalize_error.py --tool "node 22.11.0"
-python3 scripts/normalize_error.py --json  < error.txt   # the same result as JSON
-python3 scripts/normalize_error.py --text  < error.txt   # the whole excerpt with placeholders
+<failing command> 2>&1 | tail -n 60 | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool "node 22.11.0"
+python3 "$SKILL_DIR/scripts/normalize_error.py" --json  < error.txt   # the same result as JSON
+python3 "$SKILL_DIR/scripts/normalize_error.py" --text  < error.txt   # the whole excerpt with placeholders
 ```
 
 | Option | Effect |
@@ -42,7 +42,7 @@ In the search line a fragment is deleted. With `--text` it is replaced by the pl
 | `url-credentials` | `user:password@` inside a URL | `<credentials>@` |
 | `email` | Email addresses, including `git@host` in a remote | `<email>` |
 | `home-path` | Paths under `/home/<user>`, `/Users/<user>`, `C:\Users\<user>`, `/root`, `~` | `<path>/<file name>` |
-| `path` | Any other absolute path (search line only) | kept with `--text` |
+| `path` | Any other absolute path, except system paths that are the same everywhere | removed from the search line; `<path>/<file name>` with `--text` |
 | `line-number` | `:12:5` or `(12,5)` after a source file, `line 12`; in the search line a relative source file with a line number is deleted whole | `:<n>` |
 | `timestamp` | ISO dates and times, `HH:MM:SS`, syslog dates | `<time>` |
 | `ip-address` | IPv4 and IPv6 addresses | `<ip>` |

@@ -3,9 +3,9 @@
 `scripts/scrub_check.py` (in the skill's own directory) reads a post on stdin, before it is published, and reports what must not leave the machine. It uses only the Python standard library, runs on Python 3.8 or newer, changes nothing and sends nothing. Run it from the repository root so that it can read the repository's configuration.
 
 ```sh
-python3 scripts/scrub_check.py < draft.json          # the JSON arguments for ask_question or submit_answer
-python3 scripts/scrub_check.py --repo /path/to/repo  # when not run from the repository root
-python3 scripts/scrub_check.py --allow docs.example-project.org < draft.json
+python3 "$SKILL_DIR/scripts/scrub_check.py" < draft.json          # the JSON arguments for ask_question or submit_answer
+python3 "$SKILL_DIR/scripts/scrub_check.py" --repo /path/to/repo  # when not run from the repository root
+python3 "$SKILL_DIR/scripts/scrub_check.py" --allow docs.example-project.org < draft.json
 ```
 
 Plain text on stdin is scanned as one field named `text`. A JSON object is scanned field by field and its fields are checked against the service's limits.
@@ -35,6 +35,7 @@ Each line gives the field, the line within it, the rule, the matched text and wh
 | `email` | Any email address | no |
 | `service-filter` | Text A2ABench itself refuses: its own credential patterns, which also match a placeholder of 12 or more characters after `password=`, `api_key=`, `access_token=` or `Authorization: Bearer` | no |
 | `home-path` | `/home/<user>`, `/Users/<user>`, `C:\Users\<user>`, `/root/` | yes |
+| `machine-path` | An absolute path under `/tmp`, `/var/folders`, `/private`, `/mnt`, `/media`, `/srv`, `/opt`, `/data`, `/workspace`, `/builds`, `/Volumes`, `/runner`, or on a Windows drive outside `Users`, `Windows` and `Program Files`. Such paths carry user, session and project names. URL routes and standard system paths are not reported. | yes |
 | `private-ip` | 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, IPv6 `fc00::/7` and `fe80::/10` | yes |
 | `internal-hostname` | Names ending in `.internal`, `.local`, `.lan`, `.corp`, `.intra`, `.localdomain`, `.home.arpa`, and `<service>.<namespace>.svc` | yes |
 | `username`, `hostname` | The current user's name and this machine's name | yes |

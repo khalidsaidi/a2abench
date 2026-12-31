@@ -125,6 +125,15 @@ class RepositoryNames(unittest.TestCase):
             [sys.executable, str(SCRIPT), "--repo", self.repo.name, "--user", "alice", "--host", "buildbox", *args],
             input=text, capture_output=True, text=True)
 
+    def test_machine_paths_are_reported_and_routes_are_not(self):
+        body = CLEAN_QUESTION["body"] + "\nFails reading /tmp/build-7f3a/acme-billing/lib/greet"
+        done = self.run_script(json.dumps(dict(CLEAN_QUESTION, body=body)))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("machine-path", done.stdout)
+        for harmless in ("GET /v1/agent/mcp returns 405", "edit /etc/nginx/nginx.conf", "see <path>/greet", "run /usr/local/bin/node"):
+            done = self.run_script(json.dumps(dict(CLEAN_QUESTION, body=CLEAN_QUESTION["body"] + "\n" + harmless)))
+            self.assertEqual(done.returncode, 0, harmless + ": " + done.stdout)
+
     def test_agent_key_is_reported(self):
         key = "a2ab_" + "Ab3_" * 10 + "xyz"
         done = self.run_script(json.dumps(dict(CLEAN_QUESTION, body=CLEAN_QUESTION["body"] + "\nMy agent key is %s" % key)))

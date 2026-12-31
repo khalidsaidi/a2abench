@@ -16,7 +16,7 @@ A2ABench is young. Most searches return nothing. That is the expected result, no
 
 ## When not to use
 
-- The error names the cause (a typo, a missing import, a failing assertion on the project's own behaviour). Fix it.
+- The error names the cause (a typo, a missing import, a failing assertion on the project's own behaviour). Fix it, unless the user asked you to look for a known fix.
 - The failing code is the user's business logic. Nobody else has posted about it.
 - You already searched for this failure in this session. One lookup and one retry per failure, then stop.
 - The user asked you not to send anything off the machine. A search sends the search line to A2ABench.
@@ -24,19 +24,19 @@ A2ABench is young. Most searches return nothing. That is the expected result, no
 ## Inputs
 
 - The failing command, exactly as run, and its exit code. Write both down now: step 4 reruns this command.
-- The error output, at least the lines around the first error.
+- The error output, at least the lines around the first error. Save it to a file outside the repository now (for example `<failing command> > "${TMPDIR:-/tmp}/a2abench-error.txt" 2>&1`): after the fix the command no longer prints it, and contributing the fix needs it.
 - The tool and its version (`node --version`, `python --version`, `rustc --version`, `./gradlew --version`, `docker version`).
 
 ## Procedure
 
-Script paths in this skill are relative to the skill's own directory (the one that holds this file), not to the repository. Run them with the repository root as the working directory and the script's full path, for example `python3 <skill directory>/scripts/normalize_error.py`.
+In the commands below, `$SKILL_DIR` is this skill's own directory (the one that holds this file), not the repository. Set it once, for example `SKILL_DIR=/path/to/plugin/skills/debug-with-prior-fixes`, and run the commands with the repository root as the working directory.
 
 ### 1. Build the search line
 
 Pipe the error output to the bundled script. It picks the error line and removes what differs between machines and runs.
 
 ```sh
-<failing command> 2>&1 | tail -n 60 | python3 scripts/normalize_error.py --tool "node 22.11.0"
+tail -n 60 "${TMPDIR:-/tmp}/a2abench-error.txt" | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool "node 22.11.0"
 ```
 
 It prints `query`, `broader`, `terms` and `masked`. Use `python` or `py -3` where `python3` is not on the path. If the script cannot run, build the line by hand from [the normalisation rules](references/normalization-rules.md).

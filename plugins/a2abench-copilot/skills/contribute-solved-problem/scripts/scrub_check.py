@@ -72,6 +72,11 @@ PATTERNS = [
     ("home-path", re.compile(
         r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)(?P<value>[^/\\\s\"'<>]+)|(?<![\w.])/root/"),
      "replace the path with a relative one"),
+    ("machine-path", re.compile(
+        r"(?<![\w.<~:/@-])/(?:tmp|var/folders|var/tmp|private|mnt|media|srv|opt|data|workspaces?|builds|Volumes|runner)"
+        r"/[\w.@+~%-]+/[\w.@+~%/-]*[\w@+~%-]"
+        r"|(?<![\w<])[A-Za-z]:\\(?!Users\\|Windows\\|Program Files)(?:[^\\\s:*?\"<>|]+\\)+[^\\\s:*?\"<>|,;()']+"),
+     "replace the path with a relative one or <path>/<file name>; it can carry user, session or project names"),
     ("internal-hostname", re.compile(
         r"\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:internal|local|lan|corp|intra|localdomain|home\.arpa)\b"
         r"|\b[a-z0-9-]+\.[a-z0-9-]+\.svc\b"),
