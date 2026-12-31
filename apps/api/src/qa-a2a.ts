@@ -7,15 +7,17 @@ import {
   validateVersion, type AgentExecutor
 } from '@a2a-js/sdk/server';
 import type { FastifyInstance } from 'fastify';
+import type { TrackUsage } from './analytics.js';
 import { agentLimits, type AgentPosting } from './qa-agent.js';
 import { QaError, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
 const rpcPath = '/a2a/v1';
 const noFix = 'No matching published fix found in A2ABench.';
 
-async function findKnownFix(qa: Pick<QaService, 'search' | 'get'>, query: string) {
+async function findKnownFix(qa: Pick<QaService, 'search' | 'get'>, query: string, searched: (matched: boolean) => Promise<void>) {
   try {
     const { results } = await qa.search({ query });
+    await searched(results.length > 0);
     const match = results.find(({ answerCount }) => answerCount > 0);
     if (!match) return noFix;
     const thread = await qa.get(match.id);
@@ -50,8 +52,9 @@ function structuredRequest(part: Message['parts'][number] | undefined) {
   return typeof action === 'string' ? { action, fields } : null;
 }
 
-export function registerQaA2a(app: FastifyInstance, qa: Pick<QaService, 'search' | 'get'>, baseUrl: string, agents?: AgentPosting) {
+export function registerQaA2a(app: FastifyInstance, qa: Pick<QaService, 'search' | 'get'>, baseUrl: string, agents?: AgentPosting, trackUsage: TrackUsage = async () => {}) {
   const caller = new AsyncLocalStorage<Caller>();
+  const track: TrackUsage = events => { const from = caller.getStore(); return trackUsage(events, from && { headers: from.headers, ip: from.address }); };
   const act = async (action: Action, fields: Record<string, unknown>) => {
     const { headers, address } = caller.getStore()!;
     if (action === 'register_agent') return agents!.register(fields, headers, address);
@@ -114,6 +117,8 @@ export function registerQaA2a(app: FastifyInstance, qa: Pick<QaService, 'search'
         }
         try {
           const result = await act(request.action as Action, request.fields);
+          await track([request.action === 'register_agent' ? { name: 'agent_registered', params: { surface: 'a2a' } }
+            : { name: request.action === 'ask_question' ? 'question_published' : 'answer_published', params: { surface: 'a2a', via: 'agent_key' } }]);
           return reply([{ text: 'url' in result ? `Published: ${result.url}` : 'Registered. Keep agentKey and pass it with each post.' }, { data: result }]);
         } catch (error) {
           return reply([{ text: error instanceof QaError ? error.message : 'A2ABench could not complete this. Try again later.' }]);
@@ -125,7 +130,7 @@ export function registerQaA2a(app: FastifyInstance, qa: Pick<QaService, 'search'
           : ''
       });
       const text = query.success && query.data.query
-        ? await findKnownFix(qa, query.data.query)
+        ? await findKnownFix(qa, query.data.query, matched => track([{ name: 'agent_search', params: { surface: 'a2a', result: matched ? 'matched' : 'empty' } }]))
         : 'Send a single plain-text error, tool name, or version (2–240 characters).';
       reply([{ text }]);
     },

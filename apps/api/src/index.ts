@@ -94,6 +94,6 @@ const confirmations = approval && process.env.QA_MCP_PROMPTS !== 'off' ? (await 
 registerQaMcp(app, qa, trackUsage, approval?.identity, agents, confirmations);
 if (process.env.A2A_ENABLED === 'true') {
   const { registerQaA2a } = await import('./qa-a2a.js');
-  registerQaA2a(app, qa, baseUrl, agents);
+  registerQaA2a(app, qa, baseUrl, agents, trackUsage);
 }
 await app.listen({ host: process.env.HOST ?? '0.0.0.0', port });
