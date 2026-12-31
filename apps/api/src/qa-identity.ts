@@ -49,14 +49,14 @@ ${appShell ? `<div id="app-sign-in" data-challenge="${escape(challenge)}" data-g
 <p id="website-accounts">New accounts are created on the A2ABench website. Open a2abench.xyz in a browser to create one.</p>
 <p id="app-sign-in-status" role="alert"></p></div>`
     : `<p><a href="${google}">Continue with Google</a></p>`}
-<h2>Use an invited account</h2>
+<details${message ? ' open' : ''}><summary>Reviewing A2ABench for a directory? Sign in with the test account you were given</summary>
 ${message ? `<p role="alert">${escape(message)}</p>` : ''}
 <form method="post" action="${escape(path)}">
 <input type="hidden" name="challenge" value="${escape(challenge)}">
 <input type="hidden" name="decision" value="sign-in">
 <p><label>Email <input type="email" name="email" autocomplete="username" maxlength="254" required></label></p>
 <p><label>Password <input type="password" name="password" autocomplete="current-password" maxlength="128" required></label></p>
-<button type="submit">Sign in</button></form></main></body></html>`;
+<button type="submit">Sign in</button></form></details></main></body></html>`;
 }
 
 async function verifyAppleSignIn(idToken: unknown, rawNonce: unknown) {

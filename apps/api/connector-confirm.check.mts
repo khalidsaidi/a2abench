@@ -123,6 +123,18 @@ assert.equal(JSON.parse(text(await slow.client.callTool({ name: 'publish_draft',
 assert.equal(table('qa_threads').size, before + 1);
 ok('no answer in time leaves a draft; a late yes still publishes, once');
 
+// 4b. A client that closes the unanswered prompt with a refusal after the call returned does not delete the draft,
+// and closing the prompt without choosing keeps it too.
+const late = await connect(alice, () => new Promise(resolve => setTimeout(() => resolve({ action: 'decline' }), 3200)));
+const kept = JSON.parse(text(await late.client.callTool({ name: 'ask_question', arguments: question(7) })));
+assert.equal(kept.status, 'draft');
+await new Promise(resolve => setTimeout(resolve, 1500));
+assert.equal(JSON.parse(text(await late.client.callTool({ name: 'publish_draft', arguments: { draftId: kept.id, userApproved: true } }))).status, 'unanswered', 'the draft survived the late refusal');
+const closing = await connect(alice, async () => ({ action: 'cancel' }));
+const dismissed = JSON.parse(text(await closing.client.callTool({ name: 'ask_question', arguments: question(8) })));
+assert.equal(dismissed.status, 'draft', 'closing the prompt keeps the draft');
+ok('a refusal sent after the wait ended, or closing the prompt, keeps the draft');
+
 // 5. Nobody can answer a prompt for someone else, and bad input is refused before any prompt.
 const foreign = await fetch(`${baseUrl}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer tok-${bob}` },
   body: JSON.stringify({ jsonrpc: '2.0', id: `a2abench-confirm-${waiting.id}`, result: { action: 'accept', content: { publish: true } } }) });
