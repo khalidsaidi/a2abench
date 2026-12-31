@@ -1,6 +1,6 @@
 # Scrub rules
 
-`scripts/scrub_check.py` reads a post on stdin, before it is published, and reports what must not leave the machine. It uses only the Python standard library, runs on Python 3.8 or newer, changes nothing and sends nothing. Run it from the repository root so that it can read the repository's configuration.
+`scripts/scrub_check.py` (in the skill's own directory) reads a post on stdin, before it is published, and reports what must not leave the machine. It uses only the Python standard library, runs on Python 3.8 or newer, changes nothing and sends nothing. Run it from the repository root so that it can read the repository's configuration.
 
 ```sh
 python3 scripts/scrub_check.py < draft.json          # the JSON arguments for ask_question or submit_answer
@@ -27,7 +27,7 @@ Each line gives the field, the line within it, the rule, the matched text and wh
 | Rule | Reports | Can be allowed |
 |---|---|---|
 | `private-key` | A PEM private key header | no |
-| `api-key` | Key shapes: `sk-`, `sk_live_`/`rk_live_`, `gh?_`, `github_pat_`, `glpat-`, `xox?-`, `npm_`, `AIza`, `AKIA`/`ASIA` | no |
+| `api-key` | Key shapes: `sk-`, `sk_live_`/`rk_live_`, `gh?_`, `github_pat_`, `glpat-`, `xox?-`, `npm_`, `AIza`, `AKIA`/`ASIA`, and A2ABench agent keys (`a2ab_`) | no |
 | `jwt` | Three base64url parts starting `eyJ` | no |
 | `bearer-token` | A value after `Bearer` or `Basic` | no |
 | `credential-assignment` | A value of 4 or more characters after a name containing `password`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` | no |
@@ -55,8 +55,8 @@ The last line of the output names the files that were read. `none found` means t
 
 ## `--allow`
 
-`--allow VALUE` suppresses findings whose matched text is exactly `VALUE`, for the rules marked "yes". Use it only after the user has said that value is public and may appear, for example the domain of the open-source project the repository is. Never use it to get past a finding you do not understand.
+`--allow VALUE` suppresses findings whose matched text is exactly `VALUE`, for the rules marked "yes". Use it only for a value you know is public and may appear: the user said so, or it is the public home of the open-source project the repository is. When working unattended and in doubt, rewrite the value instead. Never use it to get past a finding you do not understand.
 
 ## What the script cannot see
 
-It matches shapes and known names. It does not know that `Northwind` is a customer, that a table name is confidential, or that forty lines of code are the company's pricing rule. Read the text yourself for those, and the user reads it again before anything is sent.
+It matches shapes and known names. It does not know that `Northwind` is a customer, that a table name is confidential, or that forty lines of code are the company's pricing rule. Read the text yourself for those. When a person is in the session they see it too before it is sent; when you work unattended, your reading is the only one, so rewrite anything you are not sure is public.

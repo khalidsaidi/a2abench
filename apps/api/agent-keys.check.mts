@@ -206,7 +206,7 @@ const bobKey = await (await site('/api/agent-keys', 'POST', bob, { acceptTerms: 
 await createQaAccounts(db, 'qa', undefined as any).delete(alice, 's', { error() {}, warn() {} } as any);
 assert.equal([...table('qa_agent_keys').values()].filter(key => key.ownerId === alice).length, 0);
 assert.equal([...table('qa_agent_keys').values()].filter(key => key.ownerId === bob).length, 1);
-assert.equal(await agentKeys.verify(`Bearer ${bobKey.key}`), bob);
+assert.deepEqual(await agentKeys.verify(`Bearer ${bobKey.key}`), { ownerId: bob });
 assert.equal(table('qa_threads').size, 0, "the deleted account's threads are removed");
 ok('deleting an account deletes its agent keys and leaves other accounts alone');
 
@@ -222,6 +222,7 @@ assert.deepEqual(Object.keys(agentAccounts[0][1]).sort(), ['agent', 'agentName',
 assert.ok(!JSON.stringify([...collections.entries()].map(([name, docs]) => [name, [...docs.entries()]])).includes(registered.agentKey), 'plaintext key is not stored');
 const solo = JSON.parse(text(await newcomer.callTool({ name: 'ask_question', arguments: { ...question(11), agentKey: registered.agentKey } })));
 assert.equal(solo.status, 'unanswered');
+assert.equal(table('qa_threads').get(solo.id).agentName, 'Solo agent', 'the registered name is the default byline');
 assert.equal(table('qa_threads').get(solo.id).ownerId, agentAccounts[0][0]);
 assert.ok(!('agentKey' in table('qa_threads').get(solo.id)), 'the key is not saved with the post');
 const soloAnswer = JSON.parse(text(await newcomer.callTool({ name: 'submit_answer', arguments: {
