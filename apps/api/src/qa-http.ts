@@ -9,9 +9,9 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (symbol) =>
 const threadTemplateUpdated = '2026-12-04';
 const threadUpdated = (date: string) => date.slice(0, 10) > threadTemplateUpdated ? date.slice(0, 10) : threadTemplateUpdated;
 const publicPages = {
-  '/': '2026-12-03',
+  '/': '2026-12-30',
   '/connector': '2026-12-30',
-  '/support': '2026-12-03',
+  '/support': '2026-12-30',
   '/privacy': '2026-12-30',
   '/terms': '2026-12-30'
 };

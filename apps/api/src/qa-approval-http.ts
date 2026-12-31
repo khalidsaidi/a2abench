@@ -96,17 +96,6 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
         return reply.header('Set-Cookie', await identity.reviewCookie(login)).redirect(identity.postSignIn(next), 303);
       });
     }
-    for (const [path, kind] of [['questions', 'question'], ['answers', 'answer']] as const) {
-      routes.post(`/v1/drafts/${path}`, async (request, reply) => {
-        if (request.headers.origin !== baseUrl) throw new QaError(403, 'Create drafts from the A2ABench website.');
-        if (request.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
-          throw new QaError(415, 'Send the draft as JSON.');
-        }
-        const session = await identity.session(request.headers.cookie);
-        if (!session) return reply.code(401).send({ error: 'Sign in to create a draft.', signInUrl: `${baseUrl}${signInPath}` });
-        return reply.code(201).send(await qa.draft(session.ownerId, kind, request.body));
-      });
-    }
     routes.get<{ Params: { id: string } }>('/v1/publish/:id', async (request, reply) => {
       const session = await identity.session(request.headers.cookie);
       if (!session || systemSheet(request)) return startSignIn(request, reply, `/v1/publish/${request.params.id}`, request.params.id);

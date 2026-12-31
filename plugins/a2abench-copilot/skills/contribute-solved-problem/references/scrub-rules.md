@@ -1,6 +1,6 @@
 # Scrub rules
 
-`scripts/scrub_check.py` reads a draft on stdin and reports what must not leave the machine. It uses only the Python standard library, runs on Python 3.8 or newer, changes nothing and sends nothing. Run it from the repository root so that it can read the repository's configuration.
+`scripts/scrub_check.py` reads a post on stdin, before it is published, and reports what must not leave the machine. It uses only the Python standard library, runs on Python 3.8 or newer, changes nothing and sends nothing. Run it from the repository root so that it can read the repository's configuration.
 
 ```sh
 python3 scripts/scrub_check.py < draft.json          # the JSON arguments for ask_question or submit_answer

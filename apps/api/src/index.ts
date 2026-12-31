@@ -67,9 +67,10 @@ if (approval) {
   }
 }
 registerQaHttp(app, qa, trackUsage, !approval, baseUrl, !!approval);
-registerQaMcp(app, qa, trackUsage, approval?.identity, approval?.agentKeys, baseUrl);
+const agents = approval ? (await import('./qa-agent.js')).createAgentPosting(qa, approval.agentKeys, baseUrl, process.env.QA_AGENT_REGISTRATION !== 'off') : undefined;
+registerQaMcp(app, qa, trackUsage, approval?.identity, agents);
 if (process.env.A2A_ENABLED === 'true') {
   const { registerQaA2a } = await import('./qa-a2a.js');
-  registerQaA2a(app, qa, baseUrl);
+  registerQaA2a(app, qa, baseUrl, agents);
 }
 await app.listen({ host: process.env.HOST ?? '0.0.0.0', port });

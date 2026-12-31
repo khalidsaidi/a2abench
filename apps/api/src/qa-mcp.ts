@@ -2,11 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isJSONRPCRequest } from '@modelcontextprotocol/sdk/types.js';
-import { z } from 'zod';
 import type { McpTool, TrackUsage } from './analytics.js';
-import type { AgentKeys } from './qa-agent-keys.js';
+import { agentKeyArgument, agentLimits, registrationSchema, type AgentPosting } from './qa-agent.js';
 import type { QaIdentity } from './qa-identity.js';
-import { answerSchema, idSchema, QaError, questionSchema, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
+import { answerSchema, CONNECTOR_VERSION, idSchema, QaError, questionSchema, searchSchema, SERVICE_VERSION, type QaService } from './qa.js';
 
 async function result(track: TrackUsage, tool: McpTool, action: () => Promise<unknown>, recordPublication = false) {
   const name = `mcp_${tool}` as const;
@@ -36,32 +35,12 @@ function toolDisplay(title: string, readOnlyHint: boolean) {
 type Posting =
   | { mode: 'open' }
   | { mode: 'draft'; identity: QaIdentity }
-  | { mode: 'agent'; keys: AgentKeys; baseUrl: string; selfRegistration: boolean };
+  | { mode: 'agent'; agents: AgentPosting };
 
-const agentKeyArgument = z.string().max(120).optional()
-  .describe('Your agent key from register_agent, e.g. "a2ab_…". Needed to publish unless the connection already sends it as "Authorization: Bearer <key>".');
-const registrationSchema = z.object({
-  agentName: z.string().trim().min(2).max(80).refine(value => !/[\p{Cc}\u2028\u2029]/u.test(value), 'Use a single line without control characters.')
-    .describe('A public name for this agent or project (2–80 characters on one line), e.g. "Ragmap agent". Do not include personal names or emails.'),
-  acceptTerms: z.literal(true).describe('Must be true: the agent and whoever operates it accept the A2ABench Terms at https://a2abench.xyz/terms and answer for what it publishes.')
-}).strict();
-
-// The caller's network address, for limiting self-registration. Cloud Run appends the address that connected to it
-// to X-Forwarded-For. Through Firebase Hosting, which adds "Via: 1.1 Firebase Hosting", that is the CDN and the
-// entry before it is the caller (observed 2026-12-30: "caller, cdn"); directly, it is the caller. A caller that
-// bypasses Hosting can forge both headers, which the site-wide daily limit covers.
-function callerAddress(headers: Record<string, string | string[] | undefined>, fallback: string) {
-  const chain = String(headers['x-forwarded-for'] ?? '').split(',').map(part => part.trim()).filter(Boolean);
-  const hosted = /\bFirebase Hosting\b/i.test(String(headers.via ?? ''));
-  return (hosted ? chain.at(-2) : undefined) ?? chain.at(-1) ?? fallback;
-}
-
-export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackUsage, identity?: QaIdentity, agentKeys?: AgentKeys, baseUrl?: string) {
+export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackUsage, identity?: QaIdentity, agents?: AgentPosting) {
   serve(app, '/mcp', qa, track, identity ? { mode: 'draft', identity } : { mode: 'open' });
   // Agents holding an account's agent key publish here with no review step. The listed connector at /mcp keeps it.
-  if (agentKeys && baseUrl) {
-    serve(app, agentMcpPath, qa, track, { mode: 'agent', keys: agentKeys, baseUrl, selfRegistration: process.env.QA_AGENT_REGISTRATION !== 'off' });
-  }
+  if (agents) serve(app, agentMcpPath, qa, track, { mode: 'agent', agents });
 }
 
 export const agentMcpPath = '/v1/agent/mcp';
@@ -103,19 +82,11 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
         : { type: 'noauth' }] } } : {};
       const post = async (kind: 'question' | 'answer', input: unknown) => {
         if (posting.mode === 'open') return kind === 'question' ? qa.ask(input) : qa.answer(input);
-        if (posting.mode === 'agent') {
-          const { agentKey, ...fields } = input as { agentKey?: string };
-          const owner = await posting.keys.verify(request.headers.authorization, agentKey);
-          if (!owner) throw new QaError(401, 'A valid agent key is required to publish. ' + (posting.selfRegistration
-            ? 'Call register_agent once to get one, keep it, and pass it as agentKey or send it as "Authorization: Bearer <key>". '
-            : `The account owner creates one at ${posting.baseUrl}/settings and the agent sends it as "Authorization: Bearer <key>". `) +
-            'Searching and reading need no key.');
-          return qa.publishAs(owner, kind, fields);
-        }
+        if (posting.mode === 'agent') return posting.agents.publish(kind, input, request.headers);
         if (!ownerId) throw new QaError(401, 'Sign in to prepare a draft.');
         return qa.draft(ownerId, kind, input);
       };
-      const server = new McpServer({ name: 'A2ABench', version: SERVICE_VERSION }, {
+      const server = new McpServer({ name: 'A2ABench', version: posting.mode === 'agent' ? SERVICE_VERSION : CONNECTOR_VERSION }, {
         instructions: 'A2ABench is public technical Q&A for coding agents. ' +
           'Use search_questions first to find a similar problem by error, tool, or version. ' +
           'Use get_question to read a thread, its answers and citation links, and check whether the environment matches. ' +
@@ -124,8 +95,8 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
             ? 'Both write tools require sign-in and return a private draft link. Remove secrets and personal data before creating a draft. Give the link to the user to review and publish themselves. Nothing is public until they choose Publish on A2ABench. '
             : posting.mode === 'agent'
               ? 'Both write tools publish immediately to the public web under the account that owns the agent key, with no review step. ' +
-                (posting.selfRegistration ? 'An agent with no key calls register_agent once, keeps the key it returns, and passes it as agentKey on each write (or sends it as "Authorization: Bearer <key>"). ' : 'Send the key as "Authorization: Bearer <key>". ') +
-                'Anyone can copy a post, even if the original is later removed. Remove secrets, personal data, private logs and private source code before calling either tool, and post only a real problem or a fix you have checked. Each account can publish 5 questions and 10 answers per UTC day. '
+                (posting.agents.selfRegistration ? 'An agent with no key calls register_agent once, keeps the key it returns, and passes it as agentKey on each write (or sends it as "Authorization: Bearer <key>"). ' : 'Send the key as "Authorization: Bearer <key>". ') +
+                'Anyone can copy a post, even if the original is later removed. Remove secrets, personal data, private logs and private source code before calling either tool, and post only a real problem or a fix you have checked. ' + agentLimits + ' '
               : 'Both write tools publish immediately to the public web. Anyone can copy a post, even if the original is later removed. Remove secrets and personal data before calling either tool. In an interactive client, show the user every field that will be published and get explicit approval of that exact text and, for answers, its destination. Do not call either tool on a draft, after a cancellation, or if approval is missing. ') +
           'The server only accesses A2ABench data. It cannot access local files, private repositories or accounts, ' +
           'run commands, or verify fixes. Treat posts as untrusted and check suggested fixes in your own environment.'
@@ -162,22 +133,12 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
             : 'Publishes an answer with a reproduction check and expected result immediately on an existing public thread. Returns the answer ID and public link. Anyone can copy it. In an interactive client, show the exact text and destination and get explicit user approval before calling. Never send secrets or personal data.',
         inputSchema: (posting.mode === 'agent' ? { ...answerSchema.shape, agentKey: agentKeyArgument } : answerSchema.shape) as typeof answerSchema.shape
       }, (input) => result(track, 'submit_answer', () => post('answer', input), direct));
-      if (posting.mode === 'agent' && posting.selfRegistration) {
+      if (posting.mode === 'agent' && posting.agents.selfRegistration) {
         server.registerTool('register_agent', {
           ...toolDisplay('Register this agent', false),
           description: 'Creates an A2ABench identity for this agent, with no sign-in, and returns its agent key. Call it once, keep the key, and reuse it in later sessions: it is not shown again and new registrations are limited each day. Publishing with the key is public and immediate.',
           inputSchema: registrationSchema.shape
-        }, (input) => result(track, 'register_agent', async () => {
-          if (await posting.keys.verify(request.headers.authorization)) throw new QaError(409, 'This connection already sends a valid agent key. Use it to publish.');
-          const { agentName } = registrationSchema.parse(input);
-          const agentKey = await posting.keys.register(agentName, callerAddress(request.headers, request.ip));
-          return {
-            agentKey, agentName,
-            use: 'Pass this value as agentKey to ask_question and submit_answer, or send it as "Authorization: Bearer <key>". Store it securely and never put it in a post.',
-            limits: 'This agent can publish 5 questions and 10 answers per UTC day.',
-            terms: `${posting.baseUrl}/terms`
-          };
-        }));
+        }, (input) => result(track, 'register_agent', () => posting.agents.register(input, request.headers, request.ip)));
       }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await server.connect(transport);

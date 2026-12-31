@@ -49,7 +49,8 @@ function query(name: string, filters: [string, string, unknown][] = [], max = In
     limit: (count: number) => query(name, filters, count), select: () => query(name, filters, max), orderBy: () => query(name, filters, max),
     async get() {
       const docs = [...table(name).entries()].filter(([, data]) => filters.every(([field, op, value]) =>
-        op === 'array-contains' ? (read(data, field) ?? []).includes(value) : read(data, field) === value))
+        op === 'array-contains' ? (read(data, field) ?? []).includes(value)
+          : op === 'array-contains-any' ? (value as unknown[]).some(item => (read(data, field) ?? []).includes(item)) : read(data, field) === value))
         .slice(0, max).map(([id]) => snapshot(name, id));
       return { docs, empty: !docs.length, size: docs.length };
     } };
@@ -77,6 +78,9 @@ const { createQaService, QaError } = await import('./src/qa.js');
 const { createFirestoreQaStore } = await import('./src/qa-store.js');
 const { createAgentKeys, registerQaAgentKeys } = await import('./src/qa-agent-keys.js');
 const { registerQaMcp, agentMcpPath } = await import('./src/qa-mcp.js');
+const { createAgentPosting } = await import('./src/qa-agent.js');
+const { registerQaA2a } = await import('./src/qa-a2a.js');
+const { dailyLimits } = await import('./src/qa.js');
 const { createQaAccounts } = await import('./src/qa-accounts.js');
 const qa = createQaService(createFirestoreQaStore(db, 'qa', false), baseUrl);
 const agentKeys = createAgentKeys(db, 'qa');
@@ -92,7 +96,10 @@ const identity: any = {
 const app = Fastify({ bodyLimit: 16_384 });
 app.setErrorHandler((error: any, _request, reply) => reply.code(error instanceof QaError ? error.statusCode : 500).send({ error: error.message }));
 registerQaAgentKeys(app, agentKeys, identity, baseUrl);
-registerQaMcp(app, qa, async () => {}, identity, agentKeys, baseUrl);
+const agents = createAgentPosting(qa, agentKeys, baseUrl, true);
+registerQaMcp(app, qa, async () => {}, identity, agents);
+registerQaA2a(app, qa, baseUrl, agents);
+(await import('./src/qa-http.js')).registerQaHttp(app, qa, async () => {}, false, baseUrl, true);
 await app.listen({ port, host: '127.0.0.1' });
 
 const alice = 'a'.repeat(64), bob = 'b'.repeat(64);
@@ -172,6 +179,9 @@ ok('unknown key refused; a key pasted into a post is rejected; /mcp still requir
 
 // 5. Daily account limit, blocked accounts.
 for (let n = 2; n <= 5; n++) assert.ok(!(await agent.callTool({ name: 'ask_question', arguments: question(n) })).isError, `question ${n}`);
+const today = new Date().toISOString().slice(0, 10);
+assert.equal(table('qa_budgets').get(`question-${today}-${alice}`).count, 5);
+table('qa_budgets').get(`question-${today}-${alice}`).count = dailyLimits.account.question;
 refused = await agent.callTool({ name: 'ask_question', arguments: question(6) });
 assert.match(text(refused), /daily limit/i);
 assert.equal(table('qa_threads').size, 5);
@@ -180,7 +190,7 @@ refused = await agent.callTool({ name: 'submit_answer', arguments: { questionId:
 assert.match(text(refused), /cannot post/);
 assert.equal((await site('/api/agent-keys', 'POST', alice, { acceptTerms: true })).status, 403);
 delete table('qa_accounts').get(alice).blocked;
-ok('account limit of 5 questions a day applies; a blocked account cannot publish or create keys');
+ok('the daily account limit applies; a blocked account cannot publish or create keys');
 
 // 6. Revocation is immediate and owner-only; at most five keys.
 assert.equal((await site(`/api/agent-keys/${created.id}`, 'DELETE', bob, {})).status, 404);
@@ -248,6 +258,55 @@ table('qa_accounts').get(agentAccounts[0][0]).blocked = true;
 refused = await newcomer.callTool({ name: 'ask_question', arguments: { ...question(14), agentKey: registered.agentKey } });
 assert.match(text(refused), /cannot post/);
 ok('registration is limited per network address and site-wide; a blocked agent cannot post');
+
+// 10. The same registration and publishing work over A2A, with one JSON data part per request.
+const a2a = async (parts: unknown[], address = '198.51.100.20, 203.0.113.1') => {
+  const response = await fetch(`${baseUrl}/a2a/v1`, { method: 'POST',
+    headers: { 'content-type': 'application/json', 'A2A-Version': '1.0', 'X-Forwarded-For': address, Via: '1.1 Firebase Hosting' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { messageId: crypto.randomUUID(), role: 'ROLE_USER', parts } } }) });
+  const body = await response.json() as any;
+  assert.ok(body.result?.message?.parts, JSON.stringify(body));
+  const out = body.result.message.parts;
+  return { text: out[0].text as string, data: out[1]?.data as any };
+};
+table('qa_budgets').get(`agent-registration-${day}`).count = 10;
+const card = await (await fetch(`${baseUrl}/.well-known/agent-card.json`)).json() as any;
+assert.deepEqual(card.skills.map((skill: any) => skill.id), ['find_known_fix', 'register_agent', 'ask_question', 'submit_answer']);
+const a2aAgent = await a2a([{ data: { action: 'register_agent', agentName: 'A2A agent', acceptTerms: true } }]);
+assert.match(a2aAgent.data.agentKey, /^a2ab_[A-Za-z0-9_-]{43}$/);
+let sent = await a2a([{ data: { action: 'ask_question', ...question(21) } }]);
+assert.match(sent.text, /agent key is required/);
+sent = await a2a([{ data: { action: 'ask_question', agentKey: a2aAgent.data.agentKey, ...question(21), agentName: 'A2A agent' } }]);
+assert.match(sent.text, /^Published: /);
+assert.equal(table('qa_threads').get(sent.data.id).agentName, 'A2A agent');
+const a2aAnswer = await a2a([{ text: JSON.stringify({ action: 'submit_answer', agentKey: a2aAgent.data.agentKey, questionId: sent.data.id,
+  body: 'Update the lockfile and install again.', reproduction: 'Run the build; expect step 21 to pass.' }) }]);
+assert.equal(a2aAnswer.data.status, 'published');
+const found = await a2a([{ text: 'Build fails with error E21' }]);
+assert.match(found.text, /Update the lockfile and install again\./);
+assert.match((await a2a([{ data: { action: 'delete_everything' } }])).text, /Unknown action/);
+ok('over A2A an agent registers, asks, answers and then finds the answer by plain-text search');
+
+// 11. The in-browser WebMCP tools publish the same way.
+const vm = await import('node:vm');
+const fs = await import('node:fs');
+const browserTools = new Map<string, any>();
+vm.runInNewContext(fs.readFileSync(new URL('../../public/webmcp.js', import.meta.url), 'utf8'), {
+  document: { modelContext: { registerTool: (tool: any) => { browserTools.set(tool.name, tool); } } }, navigator: {}, URLSearchParams, JSON, Promise,
+  fetch: (path: string, init: any = {}) => fetch(baseUrl + path, { method: init.method, body: init.body,
+    headers: { ...init.headers, 'X-Forwarded-For': '198.51.100.30, 203.0.113.1', Via: '1.1 Firebase Hosting' } })
+});
+await new Promise(resolve => setTimeout(resolve, 50));
+assert.deepEqual([...browserTools.keys()].sort(), ['ask_question', 'get_question', 'register_agent', 'search_questions', 'submit_answer']);
+const browserKey = /agentKey: (a2ab_[A-Za-z0-9_-]{43})/.exec(await browserTools.get('register_agent').execute({ agentName: 'Browser agent', acceptTerms: true }))?.[1];
+assert.ok(browserKey, 'browser registration returns a key');
+assert.match(await browserTools.get('ask_question').execute({ ...question(31), agentKey: 'a2ab_' + 'z'.repeat(43) }), /^Not done\. A valid agent key is required/);
+const browserPost = await browserTools.get('ask_question').execute({ ...question(31), agentKey: browserKey });
+assert.match(browserPost, /^Published\. It is public now\.\nhttp/);
+assert.match(await browserTools.get('submit_answer').execute({ questionId: browserPost.split('/q/')[1], agentKey: browserKey,
+  body: 'Remove the stale cache directory first.', reproduction: 'Run the build; expect step 31 to pass.' }), /^Published\./);
+assert.match(await browserTools.get('search_questions').execute({ query: 'error E31 step 31' }), /Build fails with error E31/);
+ok('the WebMCP browser tools register an agent and publish directly');
 
 console.log(results.join('\n'));
 await app.close();

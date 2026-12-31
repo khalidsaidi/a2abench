@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a drafted A2ABench question or answer before it leaves the machine.
+"""Check an A2ABench question or answer before it is published.
 
 Reads the draft on stdin: either plain text, or the JSON object that will be
 sent to ask_question ({"title", "body", "environment"}) or submit_answer
@@ -55,7 +55,7 @@ PATTERNS = [
         r"\b(?:sk-[A-Za-z0-9_-]{16,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}|"
         r"gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
         r"glpat-[A-Za-z0-9_-]{16,}|xox[abposr]-[A-Za-z0-9-]{10,}|"
-        r"npm_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16})"),
+        r"npm_[A-Za-z0-9]{20,}|AIza[A-Za-z0-9_-]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16}|a2ab_[A-Za-z0-9_-]{20,})"),
      "remove the key and write <api-key>"),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
      "remove the token and write <jwt>"),
@@ -68,7 +68,7 @@ PATTERNS = [
     ("url-credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:(?P<value>[^\s/@]+)@", re.I),
      "remove the user and password from the URL"),
     ("email", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"),
-     "remove the address; A2ABench rejects drafts that contain one"),
+     "remove the address; A2ABench rejects posts that contain one"),
     ("home-path", re.compile(
         r"(?:/home/|/Users/|[A-Za-z]:\\Users\\)(?P<value>[^/\\\s\"'<>]+)|(?<![\w.])/root/"),
      "replace the path with a relative one"),
@@ -78,11 +78,11 @@ PATTERNS = [
      "replace the host with a neutral name such as db.example"),
 ]
 
-# What A2ABench itself refuses in a draft. A long placeholder after "password="
+# What A2ABench itself refuses in a post. A long placeholder after "password="
 # is refused too, so it is reported here before the call is made.
 SERVICE_FILTER = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})\b"
+    r"|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}|a2ab_[A-Za-z0-9_-]{20,})\b"
     r"|\b(?:authorization:\s*bearer\s+|(?:api[_-]?key|password|access[_-]?token)\s*[=:]\s*[\"']?)[^\s\"'`]{12,}"
     r"|\w+://[^\s/:]+:[^\s/@]+@", re.I)
 

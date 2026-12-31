@@ -125,6 +125,13 @@ class RepositoryNames(unittest.TestCase):
             [sys.executable, str(SCRIPT), "--repo", self.repo.name, "--user", "alice", "--host", "buildbox", *args],
             input=text, capture_output=True, text=True)
 
+    def test_agent_key_is_reported(self):
+        key = "a2ab_" + "Ab3_" * 10 + "xyz"
+        done = self.run_script(json.dumps(dict(CLEAN_QUESTION, body=CLEAN_QUESTION["body"] + "\nMy agent key is %s" % key)))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("api-key", done.stdout)
+        self.assertNotIn(key, done.stdout)
+
     def test_clean_drafts_exit_zero(self):
         for draft in (CLEAN_QUESTION, CLEAN_ANSWER):
             done = self.run_script(json.dumps(draft))

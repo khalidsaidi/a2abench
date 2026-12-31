@@ -1,5 +1,5 @@
 import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
-import { QaError, type Draft, type QaStore, type SubmissionKind, type Thread } from './qa.js';
+import { dailyLimits, QaError, type Draft, type QaStore, type SubmissionKind, type Thread } from './qa.js';
 
 function readThread(snapshot: DocumentSnapshot): Thread | null {
   const data = snapshot.data() as Thread | undefined;
@@ -13,8 +13,8 @@ function readThread(snapshot: DocumentSnapshot): Thread | null {
   };
 }
 
-const siteLimits = { question: 120, answer: 240 };
-const accountLimits: Record<SubmissionKind, number> = { question: 5, answer: 10, draft: 30 };
+const siteLimits = dailyLimits.site;
+const accountLimits: Record<SubmissionKind, number> = dailyLimits.account;
 
 export function createFirestoreQaStore(db: Firestore, namespace: string, pushEnabled: boolean): QaStore {
   const threads = db.collection(`${namespace}_threads`);
