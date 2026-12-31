@@ -14,7 +14,7 @@
     {
       "registryType": "npm",
       "identifier": "@khalidsaidi/a2abench-mcp",
-      "version": "3.0.0",
+      "version": "3.3.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
