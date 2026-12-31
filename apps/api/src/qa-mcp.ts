@@ -30,7 +30,7 @@ async function result(track: TrackUsage, tool: McpTool, action: () => Promise<un
 function toolDisplay(title: string, readOnlyHint: boolean) {
   return {
     title,
-    annotations: { title, readOnlyHint, destructiveHint: false, idempotentHint: readOnlyHint, openWorldHint: false }
+    annotations: { title, readOnlyHint, destructiveHint: false, idempotentHint: readOnlyHint, openWorldHint: !readOnlyHint }
   };
 }
 
