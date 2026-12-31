@@ -155,11 +155,11 @@ class SearchRules(unittest.TestCase):
     def test_terms_follow_the_service(self):
         # Twelve longest words, common words dropped, two-character minimum.
         terms = ne.search_terms("The request to a Ragmap MCP endpoint returns HTTP 406 with these headers")
-        self.assertEqual(terms, ["endpoint", "request", "returns", "headers", "ragmap", "http", "mcp", "406", "to"])
+        self.assertEqual(terms, ["endpoint", "request", "returns", "headers", "ragmap", "http", "mcp", "406"])
         self.assertEqual(len(ne.search_terms(" ".join("word%02d" % n for n in range(30)))), 12)
 
     def test_required_matches(self):
-        self.assertEqual([ne.required_matches(n) for n in (0, 1, 2, 3, 6, 7, 12)], [0, 1, 2, 2, 2, 3, 4])
+        self.assertEqual([ne.required_matches(n) for n in (0, 1, 2, 3, 6, 7, 12)], [0, 1, 2, 2, 3, 4, 6])
 
     def test_broader_is_empty_when_there_is_no_version(self):
         self.assertEqual(normalize("error[E0308]: mismatched types")["broader"], "")
@@ -186,8 +186,8 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(done.stdout.splitlines(), [
             "query:   ModuleNotFoundError: No module named 'psycopg2' python 3.12",
             "broader: ModuleNotFoundError: No module named 'psycopg2' python",
-            "terms:   modulenotfounderror, psycopg2, module, python, named, no, 12 "
-            "(a thread must contain at least 3 of these 7)",
+            "terms:   modulenotfounderror, psycopg2, module, python, named, 12 "
+            "(a thread must contain at least 3 of these 6)",
             "masked:  nothing",
         ])
 

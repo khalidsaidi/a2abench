@@ -29,9 +29,13 @@ MAX_TERMS = 12    # A2ABench matches on the 12 longest words of a query
 
 # Words A2ABench ignores in a query.
 COMMON_WORDS = frozenset(
-    "and are can could did does for from had has have how into not that the "
-    "their then there these they this those too was were what when where which "
-    "who why will with within would you your".split()
+    "and are can could did does for from had has have how into not that "
+    "the their then there these they this those too was were what when "
+    "where which who why will with within would you your is in to of an it "
+    "its on at as by be or if no do so we my me up but all any out use "
+    "used using get got set run ran running also than while after before "
+    "only just still each both more most some such same other new one two "
+    "via per see try tried trying need needs want done make made".split()
 )
 
 CODE_EXT = (
@@ -307,7 +311,7 @@ def search_terms(query):
 
 def required_matches(count):
     """How many of the terms a thread must contain to be returned."""
-    return min(count, max(2, math.ceil(count / 3))) if count else 0
+    return min(count, max(2, math.ceil(count / 2))) if count else 0
 
 
 def strip_versions(line):

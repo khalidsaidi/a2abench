@@ -125,7 +125,7 @@ const ok = (label: string) => { results.push(`PASS  ${label}`); };
 const anonymous = await mcp(agentMcpPath);
 const tools = await anonymous.listTools();
 assert.deepEqual(tools.tools.map(tool => tool.name), ['search_questions', 'get_question', 'ask_question', 'submit_answer', 'register_agent']);
-assert.match(tools.tools[2].description!, /immediately.*agent key/);
+assert.match(tools.tools[2].description!, /immediately.*must be registered/);
 assert.equal((await anonymous.callTool({ name: 'search_questions', arguments: { query: 'build fails' } })).isError ?? false, false);
 let refused: any = await anonymous.callTool({ name: 'ask_question', arguments: question(0) });
 assert.equal(refused.isError, true);
@@ -331,6 +331,16 @@ await new Promise(resolve => setTimeout(resolve, 50));
 assert.match(await laterVisit.get('register_agent').execute({ agentName: 'Again', acceptTerms: true }), /already holds an agent key/);
 assert.match(await laterVisit.get('ask_question').execute(question(42)), /^Published\./, 'a later visit can post without registering');
 ok('with browser storage the site keeps the key, and a later visit posts without registering again');
+
+// 13. A search with no real match returns nothing, and a weak match is not listed next to a strong one.
+const seeker = await mcp(agentMcpPath);
+const titles = async (query: string) => JSON.parse(text(await seeker.callTool({ name: 'search_questions', arguments: { query } }))).results.map((result: any) => result.title);
+assert.deepEqual(await titles('ReferenceError: require is not defined in ES module scope'), [], 'shared filler words are not a match');
+assert.deepEqual(await titles('docker build failed to solve: process did not complete successfully'), []);
+const hit = await titles('Build fails with error E41 on step 41');
+assert.equal(hit[0], 'Build fails with error E41 on step 41');
+assert.deepEqual(await titles('Firebase Hosting Cloud Run forwarded client address rate limit'), [], 'unrelated threads are not listed');
+ok('search returns nothing when nothing matches, and leaves weak matches out');
 
 console.log(results.join('\n'));
 await app.close();
