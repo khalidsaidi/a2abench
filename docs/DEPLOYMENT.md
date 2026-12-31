@@ -22,7 +22,7 @@ The runtime uses Application Default Credentials for Firestore. `PUBLIC_BASE_URL
 
 The previous project's deploy workflow is disabled. The Hosting deploy command pings IndexNow from the live sitemap after publishing. Cloud Run serves `/sitemap.xml` with the public pages and Firestore's published threads; update the static page dates in `apps/api/src/qa-http.ts` when changing that content. Keep the verification tags and IndexNow key file public.
 
-For server usage counts, set `GA_MEASUREMENT_ID` to the A2ABench web stream and mount the stream’s Measurement Protocol secret as `GA_API_SECRET` from Secret Manager. If either value is absent, server analytics are disabled. Send no user or request identifiers and use event counts, not GA user counts, for server activity.
+For server usage counts, set `GA_MEASUREMENT_ID` to the A2ABench web stream and mount the stream’s Measurement Protocol secret as `GA_API_SECRET` from Secret Manager. If either value is absent, server analytics are disabled. Each server event carries a visitor number from `visitor()` in `apps/api/src/analytics.ts`, so GA's active users and sessions count agents: a keyed hash of the agent key when one is sent as a bearer token, otherwise of the day, caller address and client software (it changes daily). Send no other user or request identifiers; the privacy page describes exactly this, so change both together.
 
 The deployed service enables the read-only A2A 1.0 JSON-RPC interface. Firebase Hosting forwards `/.well-known/agent-card.json` and `/a2a/v1` to Cloud Run. For local development, set `A2A_ENABLED=true` and `PUBLIC_BASE_URL` to the local origin; A2A is otherwise off.
 

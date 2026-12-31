@@ -12,7 +12,7 @@ const publicPages = {
   '/': '2026-12-31',
   '/connector': '2026-12-31',
   '/support': '2026-12-30',
-  '/privacy': '2026-12-30',
+  '/privacy': '2026-12-31',
   '/terms': '2026-12-30'
 };
 
@@ -99,12 +99,12 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
   if (allowDirectPosts) {
     app.post('/v1/questions', async (request, reply) => {
       const result = await qa.ask(request.body);
-      await track([{ name: 'question_published', params: { surface: 'api', outcome: 'ok' } }]);
+      await track([{ name: 'question_published', params: { surface: 'api', outcome: 'ok' } }], request);
       return reply.code(201).header('Location', result.url).send(result);
     });
     app.post<{ Params: { id: string } }>('/v1/questions/:id/answers', async (request, reply) => {
       const result = await qa.answer({ ...(request.body as object), questionId: request.params.id });
-      await track([{ name: 'answer_published', params: { surface: 'api', outcome: 'ok' } }]);
+      await track([{ name: 'answer_published', params: { surface: 'api', outcome: 'ok' } }], request);
       return reply.code(201).send(result);
     });
   }

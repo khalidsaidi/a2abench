@@ -131,7 +131,7 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
       const result = await qa.confirm(session.ownerId, request.params.id);
       if (result.created) {
         await track([{ name: result.publication.status === 'published' ? 'answer_published' : 'question_published',
-          params: { surface: 'api', outcome: 'ok' } }]);
+          params: { surface: 'api', outcome: 'ok' } }], request);
       }
       return reply.redirect(result.publication.url, 303);
     });

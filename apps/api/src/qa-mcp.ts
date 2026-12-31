@@ -66,13 +66,14 @@ function promptText(kind: 'question' | 'answer', input: Record<string, unknown>,
     fields.map(([label, value]) => `${label}: ${clip(String(value ?? '').trim(), 900)}`).join('\n\n');
 }
 
-function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsage, posting: Posting) {
+function serve(app: FastifyInstance, url: string, qa: QaService, trackUsage: TrackUsage, posting: Posting) {
   const identity = posting.mode === 'draft' ? posting.identity : undefined;
   const direct = posting.mode !== 'draft';
   app.route({
     method: ['GET', 'POST', 'DELETE'],
     url,
     async handler(request, reply) {
+      const track: TrackUsage = events => trackUsage(events, request);
       // This server is stateless and sends nothing outside a POST response. Answer the optional GET stream and
       // session DELETE with 405, as the MCP transport allows, instead of holding a connection open until it times out.
       if (request.method !== 'POST') {
