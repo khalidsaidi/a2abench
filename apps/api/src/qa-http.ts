@@ -68,12 +68,7 @@ function renderThread(thread: PublicThread, community: boolean, baseUrl: string)
 ${webMcpScript}
 ${pwaHead}
 ${community ? communityScript : ''}
-<style>
-:root{color-scheme:light dark;font:100%/1.6 system-ui,sans-serif}
-body{max-width:45rem;margin:2rem auto;padding:0 1rem} .text{white-space:pre-wrap;overflow-wrap:anywhere}
-article{border-block-start:1px solid GrayText;padding-block:1rem} h1{line-height:1.2}
-h3{margin:0} .post-meta{font-size:.9rem;overflow-wrap:anywhere}
-</style></head>
+<link rel="stylesheet" href="/site.css?v=1"></head>
 <body><nav><a href="/">A2ABench</a> · <a href="/#questions">Browse questions</a>${community ? ' · <a href="/settings">Settings</a>' : ''}</nav>
 <p id="community-status" role="status"></p><main data-question-id="${escape(thread.id)}">
 <h1>${escape(thread.title)}</h1>
@@ -125,7 +120,7 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
   app.get<{ Params: { id: string } }>('/q/:id', async (request, reply) => {
     const thread = await qa.get(request.params.id);
     return reply
-      .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${publicPagePolicy}`)
+      .header('Content-Security-Policy', `default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${publicPagePolicy}`)
       .header('X-Content-Type-Options', 'nosniff')
       .type('text/html; charset=utf-8').send(renderThread(thread, community, baseUrl));
   });
