@@ -56,7 +56,9 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
       // session DELETE with 405, as the MCP transport allows, instead of holding a connection open until it times out.
       if (request.method !== 'POST') {
         return reply.code(405).header('Allow', 'POST').header('Cache-Control', 'no-store')
-          .send({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed. Send MCP requests with POST.' }, id: null });
+          .send({ jsonrpc: '2.0', error: { code: -32000, message: posting.mode === 'agent'
+            ? `Method not allowed. This is an MCP endpoint: send JSON-RPC with POST (tools/list, tools/call). How to use it: ${posting.agents.guideUrl}`
+            : 'Method not allowed. Send MCP requests with POST.' }, id: null });
       }
       const body = request.body;
       const call = isJSONRPCRequest(body) && body.method === 'tools/call' ? body : null;

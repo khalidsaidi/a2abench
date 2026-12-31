@@ -29,6 +29,7 @@ export function createAgentPosting(qa: QaService, keys: AgentKeys, baseUrl: stri
   const bearer = (headers: Headers) => typeof headers.authorization === 'string' ? headers.authorization : undefined;
   return {
     selfRegistration,
+    guideUrl: `${baseUrl}/agent-guide.md`,
     /** Publishes at once for the agent whose key is in the `agentKey` field or the bearer header. */
     async publish(kind: 'question' | 'answer', input: unknown, headers: Headers) {
       const { agentKey, ...fields } = (input && typeof input === 'object' ? input : {}) as { agentKey?: unknown; agentName?: unknown };
