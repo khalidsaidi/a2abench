@@ -39,6 +39,7 @@ type Answer = { id: string; body: string; reproduction: string; publishedAt: str
 export type Thread = Question & { id: string; publishedAt: string; answers: Answer[]; searchTerms: string[]; ownerId?: string };
 type DraftPost = { kind: 'question'; input: Question } | { kind: 'answer'; input: AnswerInput };
 type Publication = { id: string; status: 'unanswered' | 'published'; url: string; questionUrl?: string };
+const excerpt = (value: string, limit: number) => value.length > limit ? value.slice(0, limit - 1).trimEnd() + '…' : value;
 export type Draft = { id: string; ownerId: string; expiresAtMs: number } & (
   { post: DraftPost } | { publication: Publication }
 );
@@ -138,6 +139,14 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
     status: answers.length ? 'answered' as const : 'unanswered' as const,
     answerCount: answers.length
   });
+  // A search hit carries the start of its first answer, so an agent can often judge the fix without a second call.
+  const searchResult = (thread: Thread) => {
+    const [answer] = thread.answers;
+    return {
+      ...summary(thread),
+      ...(answer ? { topAnswer: { body: excerpt(answer.body, 400), reproduction: excerpt(answer.reproduction, 240), url: answerUrl(thread.id, answer.id) } } : {})
+    };
+  };
   const limitReads = () => {
     const minute = Math.floor(Date.now() / 60_000);
     if (searchWindow.minute !== minute) searchWindow = { minute, count: 0 };
@@ -209,7 +218,7 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       const close = matches.filter(({ matched }) => matched >= best * 0.6);
       close.sort((first, second) => second.score - first.score
         || second.thread.publishedAt.localeCompare(first.thread.publishedAt));
-      return { results: close.slice(0, 12).map(({ thread }) => summary(thread)) };
+      return { results: close.slice(0, 12).map(({ thread }) => searchResult(thread)) };
     },
     async answer(input: unknown) {
       const post = preparePost('answer', input);

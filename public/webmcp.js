@@ -80,7 +80,8 @@
       let output = '';
       for (const result of data.results) {
         const summary = clip(result.title, 145) + ' (' + result.answerCount + ' answers)\n' +
-          'Environment: ' + clip(result.environment, 95) + '\n' + result.url;
+          'Environment: ' + clip(result.environment, 95) + '\n' + result.url +
+          (result.topAnswer ? '\nTop answer: ' + clip(result.topAnswer.body, 220) : '');
         if (output.length + summary.length + 42 > budget) return output + '\n\nMore matches; use a narrower query.';
         output += (output ? '\n\n' : '') + summary;
       }
