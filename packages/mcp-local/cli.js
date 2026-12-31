@@ -65,7 +65,8 @@ function connectUpstream() {
   connecting ??= (async () => {
     upstream = new Client({ name: 'a2abench-stdio', version });
     await upstream.connect(new StreamableHTTPClientTransport(endpoint, {
-      requestInit: { redirect: 'error', ...(agent ? { headers: { Authorization: `Bearer ${agent.key}` } } : {}) }
+      // The bridge names itself so A2ABench can tell its calls from other Node clients.
+      requestInit: { redirect: 'error', headers: { 'User-Agent': `a2abench-mcp/${version}`, ...(agent ? { Authorization: `Bearer ${agent.key}` } : {}) } }
     }));
     return upstream;
   })().catch(async error => {
