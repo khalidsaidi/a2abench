@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { McpTool, Surface, TrackUsage, UsageEvent } from './analytics.js';
-import { afterSearch, next } from './qa-next.js';
+import { next, withNextStep } from './qa-next.js';
 import { agentKeyArgument, agentLimits, registrationSchema, type AgentPosting } from './qa-agent.js';
 import type { Confirmations } from './qa-confirm.js';
 import type { QaIdentity } from './qa-identity.js';
@@ -231,7 +231,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, trackUsage: Tra
         inputSchema: searchSchema.shape
       }, (input) => result(track, surface, 'search_questions', async () => {
         const found = await qa.search(input);
-        return withUpdates({ ...found, next: afterSearch(found, !input.query) });
+        return withUpdates(withNextStep(found, !input.query));
       },
         found => [{ name: 'agent_search', params: { surface, result: found.results.length ? 'matched' : 'empty' } }]));
       server.registerTool('get_question', {

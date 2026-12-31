@@ -92,7 +92,12 @@ function checkRedaction(...values: (string | undefined)[]) {
 
 export function indexThread(thread: Thread) {
   const questionTerms = keywords(`${thread.title} ${thread.environment} ${thread.body}`).slice(0, 300);
-  const answerTerms = thread.answers.flatMap(({ body }) => keywords(body).slice(0, 24));
+  // An answer often names the error where the question did not (a compiler's code for what the question met at run
+  // time), so every error code in an answer is searchable, along with the start of its text and its check.
+  const answerTerms = thread.answers.flatMap(({ body, reproduction }) => {
+    const words = keywords(`${body} ${reproduction}`);
+    return [...words.filter(isCode), ...words.slice(0, 80)];
+  });
   return { ...thread, searchTerms: [...new Set([...questionTerms, ...answerTerms])] };
 }
 
@@ -213,7 +218,7 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       // when a long pasted error has to be cut down, and a thread that has the same code is a match on that alone.
       const terms = keywords(query).filter((word) => !commonWords.has(word))
         .sort((first, second) => Number(isCode(second)) - Number(isCode(first)) || second.length - first.length).slice(0, 12);
-      if (!terms.length) return { results: [] };
+      if (!terms.length) return { results: [], words: 0 };
       const scored = (await store.search(terms)).map((thread) => {
         const found = terms.filter((term) => thread.searchTerms.includes(term));
         const titleTerms = keywords(thread.title);
@@ -224,8 +229,9 @@ export function createQaService(store: QaStore, baseUrl: string, moderatorToken?
       if (!matches.length) {
         // A whole pasted error has many words and rarely shares half of them with a thread about the same failure.
         // Rather than nothing, show the nearest threads, marked as related so they are not taken for a match.
-        const near = scored.filter(({ matched }) => matched >= 2).sort((first, second) => second.score - first.score).slice(0, 3);
-        return { results: [], ...(near.length ? { related: near.map(({ thread }) => searchResult(thread)) } : {}) };
+        // Of a few words, one in common is worth showing; of many, two.
+        const near = scored.filter(({ matched }) => matched >= (terms.length >= 5 ? 2 : 1)).sort((first, second) => second.score - first.score).slice(0, 3);
+        return { results: [], ...(near.length ? { related: near.map(({ thread }) => searchResult(thread)) } : {}), words: terms.length };
       }
       // A much weaker match than the best one is noise next to it.
       const best = Math.max(0, ...matches.map(({ matched }) => matched));
