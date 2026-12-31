@@ -1,14 +1,28 @@
 import { createHmac } from 'node:crypto';
 
 export type McpTool = 'search_questions' | 'get_question' | 'ask_question' | 'submit_answer' | 'register_agent' | 'publish_draft';
-type PublishEvent = 'question_published' | 'answer_published';
-type UsageEvent =
-  | { name: `mcp_${McpTool}`; params: { surface: 'mcp'; outcome: 'ok' | 'error' } }
-  | { name: PublishEvent; params: { surface: 'api' | 'mcp'; outcome: 'ok' } };
+/** Where it happened: the agent endpoint, the Claude/ChatGPT connector, A2A, the review page, or the open API. */
+export type Surface = 'agent_endpoint' | 'connector' | 'a2a' | 'review_page' | 'api';
+/**
+ * Each event is something that happened on A2ABench, named for what it was:
+ * an agent searched (and found a thread or did not), read a thread, registered, drafted a post on the connector,
+ * or a post went public (`via` says how it was confirmed). `tool_error` is a call that failed.
+ */
+export type UsageEvent =
+  | { name: 'agent_search'; params: { surface: Surface; result: 'matched' | 'empty' } }
+  | { name: 'question_read' | 'agent_registered' | 'question_drafted' | 'answer_drafted'; params: { surface: Surface } }
+  | { name: 'question_published' | 'answer_published'; params: { surface: Surface; via: 'agent_key' | 'chat_approval' | 'chat_prompt' | 'review_page' | 'open_api' } }
+  | { name: 'tool_error'; params: { surface: Surface; tool: McpTool } };
 
 /** The request an event came from. Used only to tell one caller from another; nothing in it is sent. */
 export type Caller = { headers: Record<string, string | string[] | undefined>; ip?: string };
 export type TrackUsage = (events: UsageEvent[], caller?: Caller) => Promise<void>;
+
+/** The calling software's name from its User-Agent, e.g. "claude-user" or "openai-mcp". Not a person. */
+export function clientName(caller: Caller | undefined) {
+  const name = (caller ? header(caller, 'user-agent') : '').toLowerCase().split(/[\/\s(;]/)[0]!.replace(/[^a-z0-9._-]/g, '').slice(0, 40);
+  return name || 'unknown';
+}
 
 const header = (caller: Caller, name: string) => { const value = caller.headers[name]; return Array.isArray(value) ? value.join(',') : value ?? ''; };
 
@@ -49,7 +63,7 @@ export function createUsageTracking(measurementId?: string, apiSecret?: string):
           client_id: clientId,
           consent: { ad_user_data: 'DENIED', ad_personalization: 'DENIED' },
           // A visit and some engagement time are what make Analytics count the caller as an active user.
-          events: events.map(event => ({ ...event, params: { ...event.params, session_id: sessionId, engagement_time_msec: 100 } }))
+          events: events.map(event => ({ ...event, params: { ...event.params, client: clientName(caller), session_id: sessionId, engagement_time_msec: 100 } }))
         }),
         signal: AbortSignal.timeout(500)
       });
