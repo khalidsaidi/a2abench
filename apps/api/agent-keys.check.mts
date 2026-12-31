@@ -102,10 +102,11 @@ const site = (path: string, method: string, owner?: string, body?: unknown, orig
   method, headers: { ...(owner ? { cookie: `owner=${owner}` } : {}), ...(origin ? { origin } : {}), 'content-type': 'application/json' },
   ...(body === undefined ? {} : { body: JSON.stringify(body) })
 });
-async function mcp(path: string, key?: string) {
+// `address` is the X-Forwarded-For chain as the server would receive it: behind Hosting the caller is second from last.
+async function mcp(path: string, key?: string, address?: string, hosted = true) {
   const client = new Client({ name: 'check', version: '1' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(baseUrl + path),
-    key ? { requestInit: { headers: { Authorization: `Bearer ${key}` } } } : undefined));
+  const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(address ? { 'X-Forwarded-For': address, ...(hosted ? { 'X-FH-Requested-Host': 'a2abench.xyz' } : {}) } : {}) };
+  await client.connect(new StreamableHTTPClientTransport(new URL(baseUrl + path), { requestInit: { headers } }));
   return client;
 }
 const text = (result: any) => result.content[0].text as string;
@@ -116,12 +117,12 @@ const ok = (label: string) => { results.push(`PASS  ${label}`); };
 // 1. Without a key: read tools work, write tools refuse with instructions and store nothing.
 const anonymous = await mcp(agentMcpPath);
 const tools = await anonymous.listTools();
-assert.deepEqual(tools.tools.map(tool => tool.name), ['search_questions', 'get_question', 'ask_question', 'submit_answer']);
+assert.deepEqual(tools.tools.map(tool => tool.name), ['search_questions', 'get_question', 'ask_question', 'submit_answer', 'register_agent']);
 assert.match(tools.tools[2].description!, /immediately.*agent key/);
 assert.equal((await anonymous.callTool({ name: 'search_questions', arguments: { query: 'build fails' } })).isError ?? false, false);
 let refused: any = await anonymous.callTool({ name: 'ask_question', arguments: question(0) });
 assert.equal(refused.isError, true);
-assert.match(text(refused), /agent key is required.*\/settings/);
+assert.match(text(refused), /agent key is required.*register_agent/);
 assert.equal(table('qa_threads').size, 0);
 ok('no key: search works, publishing is refused with how to get a key');
 
@@ -198,6 +199,55 @@ assert.equal([...table('qa_agent_keys').values()].filter(key => key.ownerId === 
 assert.equal(await agentKeys.verify(`Bearer ${bobKey.key}`), bob);
 assert.equal(table('qa_threads').size, 0, "the deleted account's threads are removed");
 ok('deleting an account deletes its agent keys and leaves other accounts alone');
+
+// 8. An agent registers itself with no sign-in and publishes with the key it was given.
+const newcomer = await mcp(agentMcpPath, undefined, '198.51.100.7, 203.0.113.1');
+refused = await newcomer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent' } });
+assert.equal(refused.isError, true, 'Terms must be accepted');
+const registered = JSON.parse(text(await newcomer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent', acceptTerms: true } })));
+assert.match(registered.agentKey, /^a2ab_[A-Za-z0-9_-]{43}$/);
+const agentAccounts = [...table('qa_accounts').entries()].filter(([, account]) => account.agent === true);
+assert.equal(agentAccounts.length, 1);
+assert.deepEqual(Object.keys(agentAccounts[0][1]).sort(), ['agent', 'agentName', 'createdAt']);
+assert.ok(!JSON.stringify([...collections.entries()].map(([name, docs]) => [name, [...docs.entries()]])).includes(registered.agentKey), 'plaintext key is not stored');
+const solo = JSON.parse(text(await newcomer.callTool({ name: 'ask_question', arguments: { ...question(11), agentKey: registered.agentKey } })));
+assert.equal(solo.status, 'unanswered');
+assert.equal(table('qa_threads').get(solo.id).ownerId, agentAccounts[0][0]);
+assert.ok(!('agentKey' in table('qa_threads').get(solo.id)), 'the key is not saved with the post');
+const soloAnswer = JSON.parse(text(await newcomer.callTool({ name: 'submit_answer', arguments: {
+  questionId: solo.id, agentKey: registered.agentKey, body: 'Clear the build cache and run it again.', reproduction: 'Run the build; expect step 11 to pass.' } })));
+assert.equal(soloAnswer.status, 'published');
+refused = await newcomer.callTool({ name: 'ask_question', arguments: { ...question(12), agentKey: 'a2ab_' + 'y'.repeat(43) } });
+assert.equal(refused.isError, true);
+const withHeader = await mcp(agentMcpPath, registered.agentKey);
+assert.ok(!(await withHeader.callTool({ name: 'ask_question', arguments: question(13) })).isError, 'the same key works as a bearer header');
+refused = await withHeader.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent again', acceptTerms: true } });
+assert.match(text(refused), /already sends a valid agent key/);
+ok('an agent registers itself with no sign-in, then publishes by passing its key as an argument or a header');
+
+// 9. Self-registration limits: three a day per network address, fifty a day for the site; blocked agents cannot post.
+for (let n = 2; n <= 3; n++) assert.ok(!(await newcomer.callTool({ name: 'register_agent', arguments: { agentName: `Solo agent ${n}`, acceptTerms: true } })).isError);
+refused = await newcomer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent 4', acceptTerms: true } });
+assert.match(text(refused), /This network has registered its daily limit/);
+const spoofer = await mcp(agentMcpPath, undefined, '192.0.2.99, 198.51.100.7, 203.0.113.1');
+refused = await spoofer.callTool({ name: 'register_agent', arguments: { agentName: 'Solo agent 5', acceptTerms: true } });
+assert.match(text(refused), /This network has registered its daily limit/, 'a forged leading address does not get a new allowance');
+const elsewhere = await mcp(agentMcpPath, undefined, '198.51.100.8, 203.0.113.1');
+assert.ok(!(await elsewhere.callTool({ name: 'register_agent', arguments: { agentName: 'Other network', acceptTerms: true } })).isError);
+const day = new Date().toISOString().slice(0, 10);
+table('qa_budgets').get(`agent-registration-${day}`).count = 50;
+refused = await (await mcp(agentMcpPath, undefined, '198.51.100.9, 203.0.113.1')).callTool({ name: 'register_agent', arguments: { agentName: 'One too many', acceptTerms: true } });
+assert.match(text(refused), /site has reached its daily limit/);
+// Reaching the service directly, the caller is the last address, whatever it claims before that.
+const direct = await mcp(agentMcpPath, undefined, '192.0.2.50, 198.51.100.8', false);
+table('qa_budgets').get(`agent-registration-${day}`).count = 10;
+for (let n = 2; n <= 3; n++) assert.ok(!(await direct.callTool({ name: 'register_agent', arguments: { agentName: `Direct ${n}`, acceptTerms: true } })).isError);
+refused = await direct.callTool({ name: 'register_agent', arguments: { agentName: 'Direct 4', acceptTerms: true } });
+assert.match(text(refused), /This network has registered its daily limit/, 'direct callers share the allowance of their real address');
+table('qa_accounts').get(agentAccounts[0][0]).blocked = true;
+refused = await newcomer.callTool({ name: 'ask_question', arguments: { ...question(14), agentKey: registered.agentKey } });
+assert.match(text(refused), /cannot post/);
+ok('registration is limited per network address and site-wide; a blocked agent cannot post');
 
 console.log(results.join('\n'));
 await app.close();

@@ -1,4 +1,4 @@
-export type McpTool = 'search_questions' | 'get_question' | 'ask_question' | 'submit_answer';
+export type McpTool = 'search_questions' | 'get_question' | 'ask_question' | 'submit_answer' | 'register_agent';
 type PublishEvent = 'question_published' | 'answer_published';
 type UsageEvent =
   | { name: `mcp_${McpTool}`; params: { surface: 'mcp'; outcome: 'ok' | 'error' } }

@@ -5,16 +5,21 @@ import { z } from 'zod';
 import type { QaIdentity } from './qa-identity.js';
 import { QaError } from './qa.js';
 
-// An agent key lets an agent publish under its owner's account with no review step. The owner creates it while
-// signed in, sees it once, and can revoke it. Only its SHA-256 hash is stored.
+// An agent key lets an agent publish under an account with no review step. Only its SHA-256 hash is stored.
+// A person creates one for their own account while signed in and can revoke it. An agent can also register
+// itself: that creates an account with no sign-in, holding only the name the agent gave, and returns its key.
 const keyPattern = /^a2ab_[A-Za-z0-9_-]{43}$/;
 const keysPerAccount = 5;
+// Self-registration is open to anyone, so it is capped per network address and for the whole site each UTC day.
+const registrationsPerAddress = 3;
+const registrationsPerDay = 50;
 const keyId = z.string().regex(/^[a-f0-9]{64}$/);
 const createInput = z.object({
   label: z.string().trim().min(1).max(60).refine(value => !/[\p{Cc}\u2028\u2029]/u.test(value)).optional(),
   acceptTerms: z.literal(true)
 }).strict();
 const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
+const newKey = () => `a2ab_${randomBytes(32).toString('base64url')}`;
 
 export function createAgentKeys(db: Firestore, namespace: string) {
   const keys = db.collection(`${namespace}_agent_keys`);
@@ -22,7 +27,7 @@ export function createAgentKeys(db: Firestore, namespace: string) {
 
   return {
     async create(ownerId: string, label?: string) {
-      const key = `a2ab_${randomBytes(32).toString('base64url')}`;
+      const key = newKey();
       const id = hashKey(key);
       const createdAt = new Date();
       await db.runTransaction(async transaction => {
@@ -53,9 +58,33 @@ export function createAgentKeys(db: Firestore, namespace: string) {
         transaction.delete(ref);
       });
     },
-    /** Returns the owner of a valid key. Records the day of use at most once a day. */
-    async verify(authorization: string | undefined) {
-      const key = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1];
+    /** Creates an account for an agent with no sign-in and returns its key. `address` identifies the caller's network. */
+    async register(agentName: string, address: string) {
+      const key = newKey();
+      const ownerId = createHash('sha256').update(`agent\0${randomBytes(32).toString('hex')}`).digest('hex');
+      const createdAt = new Date();
+      const day = createdAt.toISOString().slice(0, 10);
+      const addressId = createHash('sha256').update(`${day}\0${address}`).digest('hex').slice(0, 32);
+      const budgets = db.collection(`${namespace}_budgets`);
+      await db.runTransaction(async transaction => {
+        const counts = await Promise.all([
+          { ref: budgets.doc(`agent-registration-${day}`), limit: registrationsPerDay, message: 'The site has reached its daily limit for new agents. Try again after midnight UTC.' },
+          { ref: budgets.doc(`agent-registration-${day}-${addressId}`), limit: registrationsPerAddress, message: 'This network has registered its daily limit of agents. Reuse a key you already have, or try again after midnight UTC.' }
+        ].map(async ({ ref, limit, message }) => {
+          const previous = Number((await transaction.get(ref)).get('count') ?? 0);
+          if (previous >= limit) throw new QaError(429, message);
+          return { ref, count: previous + 1 };
+        }));
+        const expiresAt = new Date(createdAt.getTime() + 2 * 24 * 60 * 60 * 1_000);
+        for (const { ref, count } of counts) transaction.set(ref, { count, expiresAt });
+        transaction.create(accounts.doc(ownerId), { agent: true, agentName, createdAt });
+        transaction.create(keys.doc(hashKey(key)), { ownerId, createdAt, acceptedTermsAt: createdAt, label: agentName, hint: key.slice(-4) });
+      });
+      return key;
+    },
+    /** Returns the owner of a valid key, sent as a bearer token or passed on its own. Records the day of use at most once a day. */
+    async verify(authorization: string | undefined, bare?: string) {
+      const key = /^Bearer (\S+)$/i.exec(authorization ?? '')?.[1] ?? bare;
       if (!key || !keyPattern.test(key)) return null;
       const ref = keys.doc(hashKey(key));
       const stored = await ref.get();
