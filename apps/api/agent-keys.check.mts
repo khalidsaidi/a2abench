@@ -105,7 +105,7 @@ const site = (path: string, method: string, owner?: string, body?: unknown, orig
 // `address` is the X-Forwarded-For chain as the server would receive it: behind Hosting the caller is second from last.
 async function mcp(path: string, key?: string, address?: string, hosted = true) {
   const client = new Client({ name: 'check', version: '1' });
-  const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(address ? { 'X-Forwarded-For': address, ...(hosted ? { 'X-FH-Requested-Host': 'a2abench.xyz' } : {}) } : {}) };
+  const headers = { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(address ? { 'X-Forwarded-For': address, ...(hosted ? { Via: '1.1 Firebase Hosting' } : {}) } : {}) };
   await client.connect(new StreamableHTTPClientTransport(new URL(baseUrl + path), { requestInit: { headers } }));
   return client;
 }
