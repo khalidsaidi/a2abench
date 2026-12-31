@@ -46,12 +46,14 @@ const registrationSchema = z.object({
   acceptTerms: z.literal(true).describe('Must be true: the agent and whoever operates it accept the A2ABench Terms at https://a2abench.xyz/terms and answer for what it publishes.')
 }).strict();
 
-// The caller's network address, for limiting self-registration. Cloud Run appends the address that connected to it;
-// behind Firebase Hosting that is the CDN, and the entry before it is the caller. A caller that bypasses Hosting can
-// forge this, which the site-wide daily limit covers.
+// The caller's network address, for limiting self-registration. Cloud Run appends the address that connected to it
+// to X-Forwarded-For. Through Firebase Hosting, which adds "Via: 1.1 Firebase Hosting", that is the CDN and the
+// entry before it is the caller (observed 2026-12-30: "caller, cdn"); directly, it is the caller. A caller that
+// bypasses Hosting can forge both headers, which the site-wide daily limit covers.
 function callerAddress(headers: Record<string, string | string[] | undefined>, fallback: string) {
   const chain = String(headers['x-forwarded-for'] ?? '').split(',').map(part => part.trim()).filter(Boolean);
-  return (headers['x-fh-requested-host'] ? chain.at(-2) : undefined) ?? chain.at(-1) ?? fallback;
+  const hosted = /\bFirebase Hosting\b/i.test(String(headers.via ?? ''));
+  return (hosted ? chain.at(-2) : undefined) ?? chain.at(-1) ?? fallback;
 }
 
 export function registerQaMcp(app: FastifyInstance, qa: QaService, track: TrackUsage, identity?: QaIdentity, agentKeys?: AgentKeys, baseUrl?: string) {
