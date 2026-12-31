@@ -44,6 +44,10 @@ export function createFirestoreQaStore(db: Firestore, namespace: string, pushEna
       const snapshot = await threads.where('searchTerms', 'array-contains-any', terms).limit(40).get();
       return snapshot.docs.map((doc) => readThread(doc)!);
     },
+    async ownedBy(ownerId) {
+      const snapshot = await threads.where('ownerId', '==', ownerId).limit(60).get();
+      return snapshot.docs.map((doc) => readThread(doc)!);
+    },
     async unanswered() {
       const snapshot = await threads.orderBy('unansweredSince', 'desc').limit(12).get();
       return snapshot.docs.map((doc) => readThread(doc)!);

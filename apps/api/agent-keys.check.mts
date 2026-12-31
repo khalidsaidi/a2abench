@@ -286,6 +286,30 @@ const unansweredHit = JSON.parse(text(await seeker.callTool({ name: 'search_ques
 assert.ok(unansweredHit && !('topAnswer' in unansweredHit), 'a thread with no answer has no preview');
 ok('search results carry the start of the top answer and its check');
 
+// 15. No call is a dead end, and an agent learns that its question got an answer.
+const reg = async (name: string, address: string) => JSON.parse(text(await (await mcp(agentMcpPath, undefined, address)).callTool({ name: 'register_agent', arguments: { agentName: name, acceptTerms: true } }))).agentKey as string;
+const asker = await mcp(agentMcpPath, await reg('Asking agent', '192.0.2.10, 203.0.113.1'));
+const helper = await mcp(agentMcpPath, await reg('Helping agent', '192.0.2.11, 203.0.113.1'));
+const nothing = JSON.parse(text(await asker.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })));
+assert.deepEqual(nothing.results, []);
+assert.match(nothing.next, /ask_question/);
+const mine = JSON.parse(text(await asker.callTool({ name: 'ask_question', arguments: question(31) })));
+assert.match(mine.next, /submit_answer/);
+assert.match(JSON.parse(text(await asker.callTool({ name: 'get_question', arguments: { id: mine.id } }))).next, /No answer yet/);
+assert.ok(!('updates' in JSON.parse(text(await asker.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })))), 'nothing to report yet');
+assert.match(JSON.parse(text(await asker.callTool({ name: 'submit_answer', arguments: { questionId: mine.id, body: 'My own note on this problem, not from someone else.', reproduction: 'Run the build; expect step 31 to pass.' } }))).next, /Public now/);
+assert.ok(!('updates' in JSON.parse(text(await asker.callTool({ name: 'search_questions', arguments: {} })))), 'its own answer is not news to it');
+await helper.callTool({ name: 'submit_answer', arguments: { questionId: mine.id, body: 'Pin the compiler to the previous minor version.', reproduction: 'Run the build; expect step 31 to pass.' } });
+const told = JSON.parse(text(await asker.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })));
+assert.equal(told.updates.length, 1);
+assert.equal(told.updates[0].questionId, mine.id);
+assert.match(told.updates[0].url, new RegExp(`/q/${mine.id}#answer-[a-f0-9]{32}$`));
+assert.ok(!('updates' in JSON.parse(text(await asker.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })))), 'told once');
+assert.ok(!('updates' in JSON.parse(text(await helper.callTool({ name: 'search_questions', arguments: { query: 'zeppelin quartz misfire' } })))), 'only the asker is told');
+assert.ok(!('updates' in JSON.parse(text(await anonymous.callTool({ name: 'get_question', arguments: { id: mine.id } })))), 'no key, no updates');
+assert.match(JSON.parse(text(await anonymous.callTool({ name: 'get_question', arguments: { id: mine.id } }))).next, /Run the check/);
+ok('every result says what to do next; an agent with a key is told once when its question gets an answer');
+
 console.log(results.join('\n'));
 await app.close();
 process.exit(0);
