@@ -342,6 +342,15 @@ assert.equal(hit[0], 'Build fails with error E41 on step 41');
 assert.deepEqual(await titles('Firebase Hosting Cloud Run forwarded client address rate limit'), [], 'unrelated threads are not listed');
 ok('search returns nothing when nothing matches, and leaves weak matches out');
 
+// 14. A search hit carries the start of its first answer, so the fix can be judged without a second call.
+const preview = JSON.parse(text(await seeker.callTool({ name: 'search_questions', arguments: { query: 'Build fails with error E21 on step 21' } }))).results[0];
+assert.equal(preview.topAnswer.body, 'Update the lockfile and install again.');
+assert.equal(preview.topAnswer.reproduction, 'Run the build; expect step 21 to pass.');
+assert.match(preview.topAnswer.url, new RegExp(`/q/${preview.id}#answer-[a-f0-9]{32}$`));
+const unansweredHit = JSON.parse(text(await seeker.callTool({ name: 'search_questions', arguments: { query: 'Build fails with error E13 on step 13' } }))).results.find((result: any) => result.answerCount === 0);
+assert.ok(unansweredHit && !('topAnswer' in unansweredHit), 'a thread with no answer has no preview');
+ok('search results carry the start of the top answer and its check');
+
 console.log(results.join('\n'));
 await app.close();
 process.exit(0);

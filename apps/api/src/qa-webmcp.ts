@@ -1,3 +1,3 @@
-export const webMcpIntegrity = 'sha256-z4Tc6vvqUthrVGzBjaz8qSG/PZBZE68tXHFbdeuhMOA=';
+export const webMcpIntegrity = 'sha256-hLjCuPb2bIYh4KAVZkyd0ncoHs1e285myfp1w+YMNMw=';
 
-export const webMcpScript = `<script src="/webmcp.js?v=cf84dceafb" integrity="${webMcpIntegrity}" defer></script>`;
+export const webMcpScript = `<script src="/webmcp.js?v=84b8c2b8f6" integrity="${webMcpIntegrity}" defer></script>`;
