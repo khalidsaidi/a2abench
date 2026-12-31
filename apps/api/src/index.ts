@@ -68,7 +68,9 @@ if (approval) {
 }
 registerQaHttp(app, qa, trackUsage, !approval, baseUrl, !!approval);
 const agents = approval ? (await import('./qa-agent.js')).createAgentPosting(qa, approval.agentKeys, baseUrl, process.env.QA_AGENT_REGISTRATION !== 'off') : undefined;
-registerQaMcp(app, qa, trackUsage, approval?.identity, agents);
+// In-chat confirmation prompts need a response to stream through the proxy in front of this service. QA_MCP_PROMPTS=off leaves the confirm tool and the review page.
+const confirmations = approval && process.env.QA_MCP_PROMPTS !== 'off' ? (await import('./qa-confirm.js')).createConfirmations(db, namespace) : undefined;
+registerQaMcp(app, qa, trackUsage, approval?.identity, agents, confirmations);
 if (process.env.A2A_ENABLED === 'true') {
   const { registerQaA2a } = await import('./qa-a2a.js');
   registerQaA2a(app, qa, baseUrl, agents);
