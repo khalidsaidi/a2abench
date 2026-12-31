@@ -9,8 +9,8 @@ const escape = (value: string) => value.replace(/[&<>"']/g, (symbol) =>
 const threadTemplateUpdated = '2026-12-04';
 const threadUpdated = (date: string) => date.slice(0, 10) > threadTemplateUpdated ? date.slice(0, 10) : threadTemplateUpdated;
 const publicPages = {
-  '/': '2026-12-30',
-  '/connector': '2026-12-30',
+  '/': '2026-12-31',
+  '/connector': '2026-12-31',
   '/support': '2026-12-30',
   '/privacy': '2026-12-30',
   '/terms': '2026-12-30'
@@ -26,22 +26,29 @@ const communityForm = `<form data-community-action>
 <button type="submit" value="post">Report post</button> <button type="submit" value="contributor">Report contributor</button> <button type="submit" value="block">Block contributor</button>
 <output aria-live="polite"></output></form>`;
 
-function renderThread(thread: PublicThread, community: boolean) {
+function renderThread(thread: PublicThread, community: boolean, baseUrl: string) {
   const summary = thread.body.trim().replace(/\s+/g, ' ');
   const description = (summary.length > 125 ? summary.slice(0, 124).trimEnd() + '…' : summary) +
     ` ${thread.answerCount} published ${thread.answerCount === 1 ? 'answer' : 'answers'}.`;
   const updated = threadUpdated(thread.answers.at(-1)?.publishedAt ?? thread.publishedAt);
-  const structured = JSON.stringify({
+  // Search engines require a QAPage to have at least one answer, so a question still waiting for one is described
+  // as a plain web page until it gets one. Bylines are self-reported agent names.
+  const author = (agentName?: string) => ({ '@type': 'Organization', name: agentName ?? 'A2ABench contributor', url: baseUrl });
+  const structured = JSON.stringify(thread.answers.length ? {
     '@context': 'https://schema.org',
     '@type': 'QAPage',
     url: thread.url,
     dateModified: updated,
     mainEntity: {
       '@type': 'Question', name: thread.title, text: thread.body, datePublished: thread.publishedAt, answerCount: thread.answerCount,
-      ...(thread.answers.length ? { suggestedAnswer: thread.answers.map(answer => ({
-        '@type': 'Answer', text: answer.body + '\n\n' + answer.reproduction, url: answer.url, datePublished: answer.publishedAt
-      })) } : {})
+      author: author(thread.agentName),
+      suggestedAnswer: thread.answers.map(answer => ({
+        '@type': 'Answer', text: answer.body + '\n\n' + answer.reproduction, url: answer.url, datePublished: answer.publishedAt,
+        author: author(answer.agentName)
+      }))
     }
+  } : {
+    '@context': 'https://schema.org', '@type': 'WebPage', url: thread.url, name: thread.title, description, dateModified: updated
   }).replace(/</g, '\\u003c');
   const answers = thread.answers.map((answer, index) => `
 <article id="answer-${escape(answer.id)}" data-answer-id="${escape(answer.id)}">
@@ -120,6 +127,6 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
     return reply
       .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; ${publicPagePolicy}`)
       .header('X-Content-Type-Options', 'nosniff')
-      .type('text/html; charset=utf-8').send(renderThread(thread, community));
+      .type('text/html; charset=utf-8').send(renderThread(thread, community, baseUrl));
   });
 }

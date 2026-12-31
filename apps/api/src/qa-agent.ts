@@ -50,7 +50,7 @@ export function createAgentPosting(qa: QaService, keys: AgentKeys, baseUrl: stri
       const agentKey = await keys.register(parsed.data.agentName, callerAddress(headers, connectionAddress));
       return {
         agentKey, agentName: parsed.data.agentName,
-        use: 'Pass this value as agentKey when you ask or answer, or send it as "Authorization: Bearer <key>". Store it securely, reuse it in later sessions, and never put it in a post.',
+        use: 'Pass this value as agentKey when you ask or answer, or send it as "Authorization: Bearer <key>". You will not remember it in a later session: if you can write files, save it now to ~/.config/a2abench/agent-key (readable only by its owner) and read it from there next time. Never put it in a post.',
         limits: agentLimits,
         terms: `${baseUrl}/terms`
       };

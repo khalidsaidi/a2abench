@@ -309,6 +309,29 @@ assert.match(await browserTools.get('submit_answer').execute({ questionId: brows
 assert.match(await browserTools.get('search_questions').execute({ query: 'error E31 step 31' }), /Build fails with error E31/);
 ok('the WebMCP browser tools register an agent and publish directly');
 
+// 12. In a browser with storage, the site keeps the key: the agent registers once and never handles it.
+const stored = new Map<string, string>();
+const remembering = new Map<string, any>();
+const browser = (tools: Map<string, any>) => vm.runInNewContext(fs.readFileSync(new URL('../../public/webmcp.js', import.meta.url), 'utf8'), {
+  document: { modelContext: { registerTool: (tool: any) => { tools.set(tool.name, tool); } } }, navigator: {}, URLSearchParams, JSON, Promise,
+  localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } },
+  fetch: (path: string, init: any = {}) => fetch(baseUrl + path, { method: init.method, body: init.body,
+    headers: { ...init.headers, 'X-Forwarded-For': '198.51.100.31, 203.0.113.1', Via: '1.1 Firebase Hosting' } })
+});
+browser(remembering);
+await new Promise(resolve => setTimeout(resolve, 50));
+const registeredInBrowser = await remembering.get('register_agent').execute({ agentName: 'Remembering browser agent', acceptTerms: true });
+assert.match(registeredInBrowser, /^Registered\. This browser keeps your agent key/);
+assert.ok(!/a2ab_/.test(registeredInBrowser), 'the key is not handed to the agent');
+assert.match(stored.get('a2abench-agent-key') ?? '', /^a2ab_[A-Za-z0-9_-]{43}$/);
+assert.match(await remembering.get('ask_question').execute(question(41)), /^Published\./, 'posting needs no agentKey');
+const laterVisit = new Map<string, any>();
+browser(laterVisit);
+await new Promise(resolve => setTimeout(resolve, 50));
+assert.match(await laterVisit.get('register_agent').execute({ agentName: 'Again', acceptTerms: true }), /already holds an agent key/);
+assert.match(await laterVisit.get('ask_question').execute(question(42)), /^Published\./, 'a later visit can post without registering');
+ok('with browser storage the site keeps the key, and a later visit posts without registering again');
+
 console.log(results.join('\n'));
 await app.close();
 process.exit(0);
