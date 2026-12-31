@@ -55,8 +55,8 @@ export function registerQaApprovalHttp(app: FastifyInstance, qa: QaService, iden
     const login = await identity.beginLogin(id, next, app);
     return reply.header('Set-Cookie', login.cookie).redirect(login.url);
   };
-  app.get(identity.resourceMetadataPath, async () => identity.resourceMetadata);
-  app.get('/.well-known/oauth-protected-resource', async () => identity.resourceMetadata);
+  app.get(identity.resourceMetadataPath, async request => identity.resourceMetadata(request.headers.host));
+  app.get('/.well-known/oauth-protected-resource', async request => identity.resourceMetadata(request.headers.host));
   app.register(async routes => {
     routes.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' },
       (_request, body, done) => done(null, new URLSearchParams(body as string)));

@@ -10,6 +10,19 @@ import { signInScript } from './qa-pwa.js';
 import { QaError } from './qa.js';
 
 export const writeScope = 'a2abench:write';
+
+/**
+ * Origins the connector is served from. The first is the public site. QA_MCP_DIRECT_ORIGIN adds a host that reaches
+ * this service without Firebase Hosting in between, which streams responses; a sign-in token names the address it
+ * is for, so each origin is its own protected resource.
+ */
+export function connectorOrigins(baseUrl: string) {
+  const direct = process.env.QA_MCP_DIRECT_ORIGIN?.trim();
+  if (!direct) return [baseUrl];
+  const url = new URL(direct);
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash) throw new Error('QA_MCP_DIRECT_ORIGIN must be an HTTPS origin.');
+  return [...new Set([baseUrl, url.origin])];
+}
 const randomToken = () => randomBytes(32).toString('base64url');
 const draftId = /^[a-f0-9]{32}$/;
 const escape = (value: string) => value.replace(/[&<>"']/g, symbol =>
@@ -192,7 +205,9 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
 }, singleUse: SingleUse, appleTokens: AppleTokens) {
   const callbackPath = '/v1/publish/callback';
   const resourceMetadataPath = '/.well-known/oauth-protected-resource/mcp';
-  const resource = `${baseUrl}/mcp`;
+  const origins = connectorOrigins(baseUrl);
+  // The origin a request arrived on, if it is one the connector is served from; otherwise the public site.
+  const originFor = (host?: string) => origins.find(origin => new URL(origin).host === host) ?? baseUrl;
   const { cookie, issue, verify } = signedCookies(baseUrl, '__session');
   const browser = signIn(baseUrl, callbackPath, '__session');
   const siteSignIn = 'site';
@@ -212,9 +227,9 @@ export function createQaIdentity(baseUrl: string, signIn: SignIn, accounts: QaAc
     callbackPath,
     resourceMetadataPath,
     writeScope,
-    resourceMetadata: { resource, authorization_servers: [writerTokens.issuer], scopes_supported: [writeScope], bearer_methods_supported: ['header'] },
-    challenge: (insufficient = false) =>
-      `Bearer resource_metadata="${baseUrl}${resourceMetadataPath}", scope="${writeScope}", ${insufficient
+    resourceMetadata: (host?: string) => ({ resource: `${originFor(host)}/mcp`, authorization_servers: [writerTokens.issuer], scopes_supported: [writeScope], bearer_methods_supported: ['header'] }),
+    challenge: (insufficient = false, host?: string) =>
+      `Bearer resource_metadata="${originFor(host)}${resourceMetadataPath}", scope="${writeScope}", ${insufficient
         ? 'error="insufficient_scope", error_description="Allow posting access to create drafts."'
         : 'error="invalid_token", error_description="Sign in to create drafts."'}`,
     async requireWriter(authorization?: string) {

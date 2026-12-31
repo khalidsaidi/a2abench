@@ -9,6 +9,7 @@ const issuer = `http://localhost:${port}`;
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 process.env.QA_CONNECTOR_ISSUER = issuer;
 process.env.QA_OAUTH_REDIRECT_ORIGINS = 'https://claude.ai,https://chatgpt.com';
+process.env.QA_MCP_DIRECT_ORIGIN = 'https://mcp.a2abench.xyz';
 process.env.QA_SESSION_SECRET = randomBytes(32).toString('base64url');
 process.env.QA_OAUTH_JWKS = JSON.stringify({ keys: [{ ...privateKey.export({ format: 'jwk' }), use: 'sig', alg: 'RS256', kid: 'k1' }] });
 
@@ -87,11 +88,11 @@ const token = async (body: Record<string, string>) => {
 const register = async (metadata: Record<string, unknown>) =>
   (await fetch(`${issuer}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(metadata) })).json() as Promise<any>;
 
-async function connect(client: any, redirect: string, scope: string) {
+async function connect(client: any, redirect: string, scope: string, resource = 'https://a2abench.xyz/mcp') {
   jar.clear();
   const verifier = randomBytes(32).toString('base64url');
   const params = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: redirect, scope, state: 's',
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: 'https://a2abench.xyz/mcp' });
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource });
   let response = await go(`/oauth/authorize?${params}`);
   for (let hop = 0; hop < 8 && response.status >= 300 && response.status < 400 && !response.headers.get('location')!.startsWith(redirect); hop++) {
     response = await go(response.headers.get('location')!);
@@ -194,6 +195,28 @@ const third = await connect(bare, chatgptRedirect, 'a2abench:write');
 grant = await token({ grant_type: 'authorization_code', code: third.code, code_verifier: third.verifier, client_id: bare.client_id, redirect_uri: chatgptRedirect });
 assert.ok(grant.body.refresh_token, JSON.stringify(grant.body));
 ok('client registered without grant_types gets a refresh token');
+
+// 9. The direct address is a second resource: a token for it works, and no other address is accepted.
+const direct = await register({ client_name: 'Direct', redirect_uris: [chatgptRedirect], token_endpoint_auth_method: 'none' });
+const fourth = await connect(direct, chatgptRedirect, 'a2abench:write', 'https://mcp.a2abench.xyz/mcp');
+grant = await token({ grant_type: 'authorization_code', code: fourth.code, code_verifier: fourth.verifier, client_id: direct.client_id, redirect_uri: chatgptRedirect });
+assert.equal(grant.status, 200, JSON.stringify(grant.body));
+assert.deepEqual(await oauth.verify(grant.body.access_token), { ownerId, scope: 'a2abench:write' });
+renewed = await token({ grant_type: 'refresh_token', refresh_token: grant.body.refresh_token, client_id: direct.client_id });
+assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
+assert.ok(await oauth.verify(renewed.body.access_token));
+jar.clear();
+const elsewhere = await go(`/oauth/authorize?${new URLSearchParams({ response_type: 'code', client_id: direct.client_id, redirect_uri: chatgptRedirect, scope: 'a2abench:write', state: 's',
+  code_challenge: createHash('sha256').update('v'.repeat(43)).digest('base64url'), code_challenge_method: 'S256', resource: 'https://evil.example/mcp' })}`);
+const refusal = elsewhere.headers.get('location') ?? await elsewhere.text();
+assert.ok(/invalid_target/.test(refusal) || elsewhere.status >= 400, `another address is refused: ${elsewhere.status} ${refusal.slice(0, 120)}`);
+const { createQaIdentity } = await import('./src/qa-identity.js');
+const identity = createQaIdentity('https://a2abench.xyz', signIn, { async signIn() {} } as any, oauth, undefined as any, undefined as any);
+assert.equal(identity.resourceMetadata('mcp.a2abench.xyz').resource, 'https://mcp.a2abench.xyz/mcp');
+assert.equal(identity.resourceMetadata('a2abench.xyz').resource, 'https://a2abench.xyz/mcp');
+assert.equal(identity.resourceMetadata('evil.example').resource, 'https://a2abench.xyz/mcp');
+assert.match(identity.challenge(false, 'mcp.a2abench.xyz'), /resource_metadata="https:\/\/mcp\.a2abench\.xyz\/\.well-known\/oauth-protected-resource\/mcp"/);
+ok('the direct address is a second sign-in resource; tokens for it work and other addresses are refused');
 
 console.log(results.join('\n'));
 await app.close();

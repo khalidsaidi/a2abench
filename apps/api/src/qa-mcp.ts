@@ -97,7 +97,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
         try { owner = await identity.requireWriter(request.headers.authorization); }
         catch (error) {
           if (!(error instanceof QaError)) throw error;
-          return reply.header('WWW-Authenticate', identity.challenge(error.statusCode === 403)).code(error.statusCode).send({ error: error.message });
+          return reply.header('WWW-Authenticate', identity.challenge(error.statusCode === 403, request.headers.host)).code(error.statusCode).send({ error: error.message });
         }
         const answer = isJSONRPCResultResponse(answered) ? answered.result as { action?: unknown; content?: { publish?: unknown } } : undefined;
         try {
@@ -124,7 +124,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
           ownerId = await identity.requireWriter(request.headers.authorization);
         } catch (error) {
           if (!(error instanceof QaError)) throw error;
-          const challenge = identity.challenge(error.statusCode === 403);
+          const challenge = identity.challenge(error.statusCode === 403, request.headers.host);
           return reply.header('WWW-Authenticate', challenge).code(error.statusCode).send({
             jsonrpc: '2.0', id: call.id,
             result: { isError: true, content: [{ type: 'text', text: error.message }],

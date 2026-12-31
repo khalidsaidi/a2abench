@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import type { Firestore } from 'firebase-admin/firestore';
 import Provider, { errors } from 'oidc-provider';
-import { renderSignIn, setting, type InvitedSignIn, type SignIn, writeScope } from './qa-identity.js';
+import { connectorOrigins, renderSignIn, setting, type InvitedSignIn, type SignIn, writeScope } from './qa-identity.js';
 import { createOAuthStorage } from './qa-oauth-store.js';
 import type { QaAccounts } from './qa-accounts.js';
 import { QaError } from './qa.js';
@@ -24,6 +24,8 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
     throw new Error('QA_CONNECTOR_ISSUER must be an HTTPS origin, or localhost for testing.');
   }
   const resource = `${baseUrl}/mcp`;
+  // Every address the connector is served from is a resource a token can be issued for.
+  const resources = new Set(connectorOrigins(baseUrl).map(origin => `${origin}/mcp`));
   const authorizePath = '/oauth/authorize';
   const registerPath = '/oauth/register';
   const browser = signIn(issuer, callbackPath, 'a2abench-connector-login',
@@ -68,8 +70,8 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
         defaultResource: () => resource,
         useGrantedResource: () => true,
         getResourceServerInfo(_context, target) {
-          if (target !== resource) throw new errors.InvalidTarget('This issuer only serves A2ABench MCP.');
-          return { scope: writeScope, audience: resource, accessTokenFormat: 'opaque' };
+          if (!resources.has(target)) throw new errors.InvalidTarget('This issuer only serves A2ABench MCP.');
+          return { scope: writeScope, audience: target, accessTokenFormat: 'opaque' };
         }
       }
     },
@@ -150,7 +152,7 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
     async verify(value: string) {
       if (!/^[A-Za-z0-9_-]{20,250}$/.test(value)) return null;
       const token = await provider.AccessToken.find(value);
-      if (!token || token.isSenderConstrained() || token.aud !== resource || !/^[a-f0-9]{64}$/.test(token.accountId)) return null;
+      if (!token || token.isSenderConstrained() || typeof token.aud !== 'string' || !resources.has(token.aud) || !/^[a-f0-9]{64}$/.test(token.accountId)) return null;
       return { ownerId: token.accountId, scope: token.scope ?? '' };
     },
     registerBrowser(app: FastifyInstance) {
@@ -234,7 +236,7 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
           const scopes = prompt.details.missingOIDCScope;
           if (Array.isArray(scopes)) grant.addOIDCScope(scopes.filter(scope => scope === 'openid' || scope === 'offline_access' || scope === writeScope));
           const missing = prompt.details.missingResourceScopes as Record<string, string[]> | undefined;
-          if (missing?.[resource]?.includes(writeScope)) grant.addResourceScope(resource, writeScope);
+          for (const target of resources) if (missing?.[target]?.includes(writeScope)) grant.addResourceScope(target, writeScope);
           const grantId = await grant.save();
           return reply.redirect(await provider.interactionResult(request.raw, reply.raw, { consent: { grantId } }), 303);
         });
