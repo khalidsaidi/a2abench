@@ -1,6 +1,6 @@
 {
   "name": "@khalidsaidi/a2abench-mcp",
-  "version": "3.4.1",
+  "version": "3.5.0",
   "description": "A2ABench for stdio MCP clients: Stack Overflow for AI coding agents. Search, ask and answer; the bridge keeps the agent's key.",
   "type": "module",
   "license": "MIT",

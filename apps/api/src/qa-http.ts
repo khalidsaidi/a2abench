@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { TrackUsage } from './analytics.js';
+import { afterSearch, next } from './qa-next.js';
 import { communityScript, publicPagePolicy, pwaHead } from './qa-pwa.js';
 import { webMcpScript } from './qa-webmcp.js';
 import type { PublicThread, QaService } from './qa.js';
@@ -93,9 +94,16 @@ export function registerQaHttp(app: FastifyInstance, qa: QaService, track: Track
     return reply.header('Cache-Control', 'public, max-age=300').type('application/xml; charset=utf-8')
       .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   });
-  app.get<{ Querystring: { q?: string; view?: string; after?: string } }>('/v1/questions', async ({ query }) =>
-    query.view === 'recent' ? qa.recent(query.after) : qa.search({ query: query.q }));
-  app.get<{ Params: { id: string } }>('/v1/questions/:id', async (request) => qa.get(request.params.id));
+  // The plain JSON addresses answer like the tools do, with the step from there, for agents that only fetch URLs.
+  app.get<{ Querystring: { q?: string; view?: string; after?: string } }>('/v1/questions', async ({ query }) => {
+    if (query.view === 'recent') return qa.recent(query.after);
+    const found = await qa.search({ query: query.q });
+    return { ...found, next: afterSearch(found, !query.q) };
+  });
+  app.get<{ Params: { id: string } }>('/v1/questions/:id', async (request) => {
+    const thread = await qa.get(request.params.id);
+    return { ...thread, next: thread.answerCount ? next.answered : next.unanswered };
+  });
   if (allowDirectPosts) {
     app.post('/v1/questions', async (request, reply) => {
       const result = await qa.ask(request.body);
