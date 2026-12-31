@@ -6,7 +6,8 @@ import type { Firestore } from 'firebase-admin/firestore';
 // so what it needs to remember is stored here: which sessions can show a prompt, and what the person answered.
 const sessionLifetime = 24 * 60 * 60 * 1_000;
 const answerLifetime = 60 * 60 * 1_000;
-export type Decision = 'published' | 'declined' | 'unsupported';
+// 'dismissed': they closed the prompt without choosing. 'unanswered': the wait ended before any answer.
+export type Decision = 'published' | 'declined' | 'unsupported' | 'dismissed' | 'unanswered';
 
 export function createConfirmations(db: Firestore, namespace: string) {
   const sessions = db.collection(`${namespace}_mcp_sessions`);
@@ -26,6 +27,11 @@ export function createConfirmations(db: Firestore, namespace: string) {
     /** Stores what the person answered for a draft, whichever instance received it. */
     async record(draftId: string, ownerId: string, decision: Decision, publication?: unknown) {
       await answers.doc(draftId).set({ ownerId, decision, ...(publication ? { publication } : {}), expiresAt: new Date(Date.now() + answerLifetime) });
+    },
+    /** What is recorded for a draft, if anything. */
+    async read(draftId: string, ownerId: string) {
+      const answer = await answers.doc(draftId).get();
+      return answer.exists && answer.get('ownerId') === ownerId ? answer.get('decision') as Decision : undefined;
     },
     /** Waits for the answer to a draft's prompt. Returns undefined if none arrives in time. */
     async wait(draftId: string, ownerId: string, milliseconds: number, stopped: () => boolean) {

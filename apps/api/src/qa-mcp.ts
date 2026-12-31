@@ -108,6 +108,12 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
               await track([{ name: confirmed.publication.status === 'published' ? 'answer_published' : 'question_published', params: { surface: 'mcp', outcome: 'ok' } }]);
             }
             await confirmations.record(draftId, owner, 'published', confirmed.publication);
+          } else if (await confirmations.read(draftId, owner) === 'unanswered') {
+            // The wait already ended and the client was told the draft is kept. Clients close a prompt left open
+            // when the tool call returns (claude.ai sends a refusal for it, seen 2026-12-31), and that must not
+            // delete the draft the person can still publish.
+          } else if (answer.action === 'cancel') {
+            await confirmations.record(draftId, owner, 'dismissed');
           } else {
             await qa.cancel(owner, draftId).catch(() => {});
             await confirmations.record(draftId, owner, 'declined');
@@ -173,6 +179,7 @@ function serve(app: FastifyInstance, url: string, qa: QaService, track: TrackUsa
             description: 'Yes publishes this exact text on A2ABench. No discards the draft.' } }, required: ['publish'] }
         } });
         const answer = await confirmations.wait(draft.id, ownerId, promptWait, () => closed);
+        if (!answer) await confirmations.record(draft.id, ownerId, 'unanswered');
         const outcome = answer?.decision === 'published' ? { ...answer.publication, confirmedBy: 'the user, in the chat' }
           : answer?.decision === 'declined' ? { status: 'cancelled', note: 'The user chose not to publish. The draft was discarded and nothing is public.' }
           : { ...draft, note: 'The user has not confirmed in the chat. Nothing is public. Show them the exact text; then call publish_draft with this id once they approve, or give them approvalUrl to review and publish.' };
