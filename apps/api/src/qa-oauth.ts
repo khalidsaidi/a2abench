@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { FastifyInstance } from 'fastify';
 import type { Firestore } from 'firebase-admin/firestore';
 import Provider, { errors } from 'oidc-provider';
-import { connectorOrigins, renderSignIn, setting, type InvitedSignIn, type SignIn, writeScope } from './qa-identity.js';
+import { connectorOrigins, flowBrand, flowStyle, renderSignIn, setting, type InvitedSignIn, type SignIn, writeScope } from './qa-identity.js';
 import { createOAuthStorage } from './qa-oauth-store.js';
 import type { QaAccounts } from './qa-accounts.js';
 import { QaError } from './qa.js';
@@ -176,7 +176,7 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
         routes.addHook('onRequest', async (request, reply) => {
           if (!sameHost(request.raw)) throw new QaError(404, 'Not found.');
           reply.header('Referrer-Policy', 'same-origin').header('X-Content-Type-Options', 'nosniff')
-            .header('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${[...allowedOrigins].join(' ')}`);
+            .header('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' ${[...allowedOrigins].join(' ')}`);
         });
         routes.get(connectPath, async (request, reply) => {
           const interaction = await details(request.raw, reply.raw);
@@ -191,11 +191,11 @@ export function createConnectorOAuth(db: Firestore, baseUrl: string, signIn: Sig
           const client = typeof interaction.params.client_id === 'string' ? await provider.Client.find(interaction.params.client_id) : undefined;
           if (!client) throw new QaError(400, 'Unknown MCP client.');
           return reply.type('text/html; charset=utf-8').send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Connect to A2ABench</title><main><h1>Connect to A2ABench</h1>
+<title>Connect to A2ABench</title>${flowStyle}<main>${flowBrand}<h1>Connect to A2ABench</h1>
 <p>Allow <strong>${escape(client.clientName ?? 'this MCP client')}</strong> to prepare private A2ABench drafts for your account?</p>
 <p>Only you can review and publish a post on A2ABench. The connector does not get your sign-in credentials, contacts or files.</p>
 <form method="post" action="${connectPath}"><input type="hidden" name="interaction" value="${escape(interaction.uid)}">
-<button name="decision" value="allow">Connect</button><button name="decision" value="cancel">Cancel</button></form></main></html>`);
+<div class="actions"><button name="decision" value="allow" class="primary">Connect</button><button name="decision" value="cancel">Cancel</button></div></form></main></html>`);
         });
         routes.get(callbackPath, async (request, reply) => {
           const interaction = await details(request.raw, reply.raw);
