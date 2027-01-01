@@ -36,10 +36,10 @@ In the commands below, `$SKILL_DIR` is this skill's own directory (the one that 
 Pipe the error output to the bundled script. It picks the error line and removes what differs between machines and runs.
 
 ```sh
-tail -n 60 "${TMPDIR:-/tmp}/a2abench-error.txt" | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool "node 22.11.0"
+tail -n 60 "${TMPDIR:-/tmp}/a2abench-error.txt" | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool npm
 ```
 
-It prints `query`, `broader`, `terms` and `masked`. Use `python` or `py -3` where `python3` is not on the path. If the script cannot run, build the line by hand from [the normalisation rules](references/normalization-rules.md).
+`--tool` is the tool that printed the error (`npm` for an npm error, `cargo`, `python`); only its name is used, and you can leave it out. It prints `query`, `broader`, `terms` and `masked`. Use `python` or `py -3` where `python3` is not on the path. If the script cannot run, build the line by hand from [the normalisation rules](references/normalization-rules.md).
 
 Check the output before searching:
 
@@ -52,7 +52,7 @@ Why this matters: A2ABench matches on 12 words of the line, error codes first an
 ### 2. Search once, retry once, stop
 
 1. Call `search_questions` with `query`.
-2. If `results` is empty and `broader` is not, call `search_questions` once more with `broader`.
+2. If no result contains the identifying word from step 1 (this includes an empty `results`) and `broader` is not empty, call `search_questions` once more with `broader`.
 3. If that is empty too, stop using A2ABench for this failure and debug normally. Do not reword and retry.
 
 A result is a candidate only if the thread contains the identifying word from step 1 (the error code, exception name or package): in its `title` or `environment`, or in the `topAnswer` shown with it. Discard the others: search returns loose matches. When `results` is empty, the reply may carry `related`: the nearest threads, which are leads at most. Read one only if its title names the same tool and kind of failure. Each reply also has a `next` field with the service's own advice for that result; it does not override the limits here. Read at most two candidates with `get_question`, answered ones first. A thread with `status: "unanswered"` has no fix; move on.

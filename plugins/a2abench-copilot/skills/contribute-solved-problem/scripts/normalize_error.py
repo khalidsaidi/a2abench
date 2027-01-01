@@ -76,7 +76,7 @@ RULES = [
      "<email>"),
     ("timestamp",
      re.compile(
-         r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+         r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}[:_]\d{2}(?:[:_]\d{2})?(?:[.,_]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
          r"|\b(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+)?(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
          r"\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\s+\d{4})?"
          r"|\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b"),
@@ -260,7 +260,14 @@ def pick_error_line(text):
     # npm: the code is on one line and the message on the next.
     for index, line in enumerate(lines[:-1]):
         if re.search(r"npm (?:ERR!|error) code\b", line) and re.match(r"npm (?:ERR!|error)", lines[index + 1]):
-            return line.strip() + " " + re.sub(r"^npm (?:ERR!|error)\s*", "", lines[index + 1].strip())
+            found = line.strip() + " " + re.sub(r"^npm (?:ERR!|error)\s*", "", lines[index + 1].strip())
+            # A dependency conflict is told apart from every other one by the two packages in it. They are public
+            # package names; the project's own name, on the "While resolving" line, is left out.
+            for later in lines[index + 2:]:
+                conflict = re.search(r"\bpeer\s+(@?[\w./-]+)@.*\bfrom\s+(@?[\w./-]+)@", later)
+                if conflict:
+                    return "%s peer %s from %s" % (found, conflict.group(1), conflict.group(2))
+            return found
 
     best, best_score = lines[0], -99
     for index, line in enumerate(lines):
@@ -320,6 +327,20 @@ def required_matches(count):
     return min(count, max(2, math.ceil(count / 2))) if count else 0
 
 
+def excerpt(text):
+    """The error block as it can go in a post: without the lines that say nothing and without the project's name."""
+    kept = []
+    for line in text.splitlines():
+        if re.match(r"\s*npm (?:notice|warn|WARN)\b", line) or re.match(r"\s*npm (?:ERR!|error)\s*$", line):
+            continue
+        # npm names the project it was resolving; a post uses a neutral name.
+        line = re.sub(r"(While resolving: )@?[\w./-]+@\S+", r"\1app@1.0.0", line)
+        kept.append(line)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    return "\n".join(kept) + "\n"
+
+
 def strip_versions(line):
     return tidy(VERSION.sub(" ", line))
 
@@ -328,9 +349,13 @@ def normalize(text, tool="", user=None, host=None):
     line = pick_error_line(text)
     cleaned, masked = mask(line, True, user, host)
     cleaned = tidy(cleaned)
-    tool = tidy(mask(tool, True, user, host)[0]) if tool else ""
+    # Only the tool's name goes in: a version number such as 22 matches any thread that mentions that runtime,
+    # which brought back unrelated threads from the same machine setup.
+    tool = re.sub(r"\s*\b\d+\b", "", strip_versions(tidy(mask(tool, True, user, host)[0]))).strip() if tool else ""
+    if tool and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(tool), cleaned, re.I):
+        tool = ""
     query = clip((cleaned + " " + tool).strip())
-    broader = clip((strip_versions(cleaned) + " " + re.sub(r"\s*\b\d+\b", "", strip_versions(tool))).strip())
+    broader = clip((strip_versions(cleaned) + " " + tool).strip())
     terms = search_terms(query)
     return {
         "error_line": mask(line, False, user, host)[0].strip(),
@@ -344,7 +369,7 @@ def normalize(text, tool="", user=None, host=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--tool", default="", help='tool and version to append, e.g. "node 22.11.0 npm 10.9"')
+    parser.add_argument("--tool", default="", help='the tool that printed the error, e.g. npm, cargo, python; its name is added to the search line')
     parser.add_argument("--text", action="store_true", help="print the whole excerpt with placeholders")
     parser.add_argument("--json", action="store_true", help="print the search result as JSON")
     parser.add_argument("--user", help="username to mask (default: the current user)")
@@ -366,7 +391,7 @@ def main(argv=None):
         return 2
 
     if args.text:
-        out, masked = mask(text, False, user, host)
+        out, masked = mask(excerpt(text), False, user, host)
         sys.stdout.write(out if out.endswith("\n") else out + "\n")
         for rule in sorted(masked):
             print("masked %s: %d" % (rule, masked[rule]), file=sys.stderr)
