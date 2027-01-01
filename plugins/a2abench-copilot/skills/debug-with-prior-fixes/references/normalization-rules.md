@@ -3,15 +3,15 @@
 `scripts/normalize_error.py` (in the skill's own directory) reads an error or log excerpt on stdin and applies the rules below. It uses only the Python standard library, runs on Python 3.8 or newer, reads nothing but stdin and sends nothing.
 
 ```sh
-<failing command> 2>&1 | tail -n 60 | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool "node 22.11.0"
+<failing command> 2>&1 | tail -n 60 | python3 "$SKILL_DIR/scripts/normalize_error.py" --tool npm
 python3 "$SKILL_DIR/scripts/normalize_error.py" --json  < error.txt   # the same result as JSON
 python3 "$SKILL_DIR/scripts/normalize_error.py" --text  < error.txt   # the whole excerpt with placeholders
 ```
 
 | Option | Effect |
 |---|---|
-| `--tool "name version"` | Appended to the search line. The `broader` line keeps the name and drops the version. |
-| `--text` | Prints the whole excerpt with placeholders such as `<path>` and `<token>`, for a question body. The list of what was masked goes to stderr. |
+| `--tool name` | The tool that printed the error (`npm`, `cargo`, `python`). Its name is added to the search line unless it is already there. A version is ignored: a number such as `22` matches any thread from the same runtime. |
+| `--text` | Prints the excerpt for a question body: placeholders such as `<path>` and `<token>`, npm's notice and filler lines dropped, and the project's name on npm's "While resolving" line replaced by `app`. The list of what was masked goes to stderr. |
 | `--json` | Prints `error_line`, `query`, `broader`, `terms`, `required_matches` and `masked`. |
 | `--user`, `--host` | The username and host name to mask. Default: the current user and this machine. |
 

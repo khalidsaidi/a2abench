@@ -36,22 +36,24 @@ class ErrorLineFixtures(unittest.TestCase):
         result = normalize(fixture("node_module_not_found.txt"), "node 22.11.0")
         self.assertEqual(
             result["query"],
-            "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@nestjs/core' imported from node 22.11.0")
-        self.assertEqual(
-            result["broader"],
             "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '@nestjs/core' imported from node")
+        # The tool's version is left out: it matched any thread from the same runtime.
+        self.assertEqual(result["broader"], "")
         self.assertEqual(result["masked"], {"home-path": 2, "line-number": 1})
         self.assertNotIn("alice", result["query"])
         self.assertNotIn("acme", result["query"])
 
     def test_npm_joins_code_and_message(self):
         result = normalize(fixture("npm_eresolve.txt"))
-        self.assertEqual(result["query"], "npm ERR! code ERESOLVE ERESOLVE unable to resolve dependency tree")
+        # The two packages in conflict tell this failure from every other ERESOLVE; the project's name stays out.
+        self.assertEqual(result["query"], "npm ERR! code ERESOLVE ERESOLVE unable to resolve dependency tree peer react from react-beautiful-dnd")
+        self.assertNotIn("acme", result["query"])
+        self.assertEqual(normalize(fixture("npm_eresolve.txt"), "npm 10.9.8")["query"], result["query"], "npm is already in the line")
 
     def test_python_takes_the_exception_not_a_frame(self):
         result = normalize(fixture("python_traceback.txt"), "python 3.12")
-        self.assertEqual(result["query"], "ModuleNotFoundError: No module named 'psycopg2' python 3.12")
-        self.assertEqual(result["broader"], "ModuleNotFoundError: No module named 'psycopg2' python")
+        self.assertEqual(result["query"], "ModuleNotFoundError: No module named 'psycopg2' python")
+        self.assertEqual(result["broader"], "")
 
     def test_rust_takes_the_coded_error(self):
         result = normalize(fixture("rust_mismatched_types.txt"))
@@ -69,7 +71,7 @@ class ErrorLineFixtures(unittest.TestCase):
         result = normalize(fixture("gradle_dependency.txt"), "gradle 8.10")
         self.assertEqual(
             result["query"],
-            "Execution failed for task ':app:compileJava'. Could not find com.squareup.okhttp3:okhttp:4.12.9. gradle 8.10")
+            "Execution failed for task ':app:compileJava'. Could not find com.squareup.okhttp3:okhttp:4.12.9. gradle")
         self.assertEqual(
             result["broader"],
             "Execution failed for task ':app:compileJava'. Could not find com.squareup.okhttp3:okhttp. gradle")
@@ -180,14 +182,24 @@ class CommandLine(unittest.TestCase):
             [sys.executable, str(script), "--user", "alice", "--host", "buildbox", *args],
             input=text, capture_output=True, text=True)
 
+    def test_text_is_ready_for_a_post(self):
+        done = self.run_script(SCRIPT, fixture("npm_eresolve.txt") + "npm notice New minor version of npm available\n", "--text")
+        self.assertEqual(done.returncode, 0)
+        self.assertNotIn("acme", done.stdout)
+        self.assertNotIn("npm notice", done.stdout)
+        self.assertNotIn("09_14", done.stdout)
+        self.assertIn("While resolving: app@1.0.0", done.stdout)
+        self.assertIn('peer react@"^16.8.5 || ^17.0.0" from react-beautiful-dnd@13.1.0', done.stdout)
+        self.assertNotIn("npm ERR!\n", done.stdout)
+
     def test_default_output(self):
         done = self.run_script(SCRIPT, fixture("python_traceback.txt"), "--tool", "python 3.12")
         self.assertEqual(done.returncode, 0)
         self.assertEqual(done.stdout.splitlines(), [
-            "query:   ModuleNotFoundError: No module named 'psycopg2' python 3.12",
-            "broader: ModuleNotFoundError: No module named 'psycopg2' python",
-            "terms:   modulenotfounderror, psycopg2, module, python, named, 12 "
-            "(a thread must contain at least 3 of these 6)",
+            "query:   ModuleNotFoundError: No module named 'psycopg2' python",
+            "broader: (same as query: no version to drop)",
+            "terms:   modulenotfounderror, psycopg2, module, python, named "
+            "(a thread must contain at least 3 of these 5)",
             "masked:  nothing",
         ])
 
