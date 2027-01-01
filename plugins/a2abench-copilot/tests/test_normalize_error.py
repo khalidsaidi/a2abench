@@ -56,7 +56,7 @@ class ErrorLineFixtures(unittest.TestCase):
     def test_rust_takes_the_coded_error(self):
         result = normalize(fixture("rust_mismatched_types.txt"))
         self.assertEqual(result["query"], "error[E0308]: mismatched types")
-        self.assertEqual(result["terms"], ["mismatched", "error", "e0308", "types"])
+        self.assertEqual(result["terms"], ["e0308", "mismatched", "error", "types"])
         self.assertEqual(result["required_matches"], 2)
 
     def test_rust_panic_joins_the_message_and_drops_the_location(self):
