@@ -25,7 +25,7 @@ import socket
 import sys
 
 MAX_QUERY = 240   # search_questions accepts 2-240 characters
-MAX_TERMS = 12    # A2ABench matches on the 12 longest words of a query
+MAX_TERMS = 12    # A2ABench matches on 12 words of a query: error codes first, then the longest
 
 # Words A2ABench ignores in a query.
 COMMON_WORDS = frozenset(
@@ -300,13 +300,19 @@ def clip(line, limit=MAX_QUERY):
     return line[:limit + 1].rsplit(" ", 1)[0].rstrip(" -:;,|")
 
 
+def is_code(word):
+    """A word that looks like an error code (TS2835, ERR_MODULE_NOT_FOUND). Keep equal to isCode in the service."""
+    return (bool(re.search(r"[a-z]", word, re.I)) and len(re.findall(r"\d", word)) >= 3) or (
+        len(word) >= 8 and bool(re.search(r"[a-z0-9]_[a-z0-9]", word, re.I)))
+
+
 def search_terms(query):
-    """The words A2ABench matches on: the 12 longest, common words dropped."""
+    """The words A2ABench matches on: error codes first, then the longest, 12 in all, common words dropped."""
     words = []
     for word in re.findall(r"[^\W_][\w-]{1,47}", query.lower()):
         if word not in words and word not in COMMON_WORDS:
             words.append(word)
-    return sorted(words, key=len, reverse=True)[:MAX_TERMS]
+    return sorted(words, key=lambda word: (not is_code(word), -len(word)))[:MAX_TERMS]
 
 
 def required_matches(count):

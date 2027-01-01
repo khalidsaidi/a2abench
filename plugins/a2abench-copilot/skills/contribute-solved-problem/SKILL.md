@@ -47,6 +47,7 @@ Call `search_questions` with `query`, then once with `broader` if nothing came b
 |---|---|
 | A thread for the same error and cause, with an answer that is the same fix | Stop. Say it is already there and give the link. |
 | A thread for the same error, unanswered or answered differently | Publish an **answer** on that thread (step 3b). No new question. |
+| A thread for the same root cause under a different error (the run-time form of a compile-time error, say) | Publish an **answer** on that thread that names your error code, so a search for it finds the thread. No new question. |
 | Nothing for this error | Publish a **question** (step 3a), then the answer on it. |
 
 ### 3. Write the post

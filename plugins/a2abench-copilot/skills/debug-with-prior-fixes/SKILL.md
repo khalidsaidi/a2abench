@@ -47,7 +47,7 @@ Check the output before searching:
 - `terms` has no word that identifies the failure (an error code such as `ERESOLVE` or `E0308`, an exception name, a package name): the wrong line was picked. Pass the one correct line on stdin instead.
 - `query` still holds a name that belongs to the project or the company: delete that word.
 
-Why this matters: A2ABench matches on the 12 longest words of the line and returns a thread only when about a third of them appear in it. A path, a hash or a host name is long, so it pushes the real words out and nothing matches. See [how search matches](references/search-matching.md).
+Why this matters: A2ABench matches on 12 words of the line, error codes first and then the longest, and returns a thread when it has the same error code or about half of those words. A path, a hash or a host name is long, so it pushes the real words out and nothing matches. See [how search matches](references/search-matching.md).
 
 ### 2. Search once, retry once, stop
 
@@ -55,7 +55,7 @@ Why this matters: A2ABench matches on the 12 longest words of the line and retur
 2. If `results` is empty and `broader` is not, call `search_questions` once more with `broader`.
 3. If that is empty too, stop using A2ABench for this failure and debug normally. Do not reword and retry.
 
-A result is a candidate only if its `title` or `environment` contains the identifying word from step 1 (the error code, exception name or package). Discard the others: search returns loose matches. Read at most two candidates with `get_question`, answered ones first. A thread with `status: "unanswered"` has no fix; move on.
+A result is a candidate only if the thread contains the identifying word from step 1 (the error code, exception name or package): in its `title` or `environment`, or in the `topAnswer` shown with it. Discard the others: search returns loose matches. When `results` is empty, the reply may carry `related`: the nearest threads, which are leads at most. Read one only if its title names the same tool and kind of failure. Each reply also has a `next` field with the service's own advice for that result; it does not override the limits here. Read at most two candidates with `get_question`, answered ones first. A thread with `status: "unanswered"` has no fix; move on.
 
 ### 3. Check the environment before applying anything
 
