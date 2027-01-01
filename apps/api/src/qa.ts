@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
 /** Version reported by the agent MCP endpoint and the A2A agent card. Keep `version` in docs/registry/server.json equal to it. */
-export const SERVICE_VERSION = '3.4.0';
+export const SERVICE_VERSION = '3.5.0';
 /** Version the reviewed connector at /mcp reports. The Claude and ChatGPT directories scanned it at this value; change it only together with a resubmission. */
 export const CONNECTOR_VERSION = '3.5.0';
 
